@@ -1,5 +1,5 @@
 // ══════════ 계산기 종목 상수 ══════════
-// 계산기(1페이지)는 종목 2개를 각각의 탭으로 나눠 굴린다. 두 탭은 화면 구성 · 이벤트 · 엑셀까지
+// 계산기(1페이지)는 종목 3개를 각각의 탭으로 나눠 굴린다. 두 탭은 화면 구성 · 이벤트 · 엑셀까지
 // 완전히 같은 레파토리를 쓰고, 아래 메타로 갈리는 부분만 달라진다.
 //
 // 둘 다 나스닥100 을 기초로 콜을 파는 커버드콜 ETF 라 배당 성격(월배당 · 연 10%대 분배율)은 같다.
@@ -9,6 +9,10 @@
 //      그 소득이 금융소득종합과세에도 건보료에도 잡히지 않는 것이 이 계좌를 쓰는 이유다.
 //   2) 일반 계좌 · JEPQ — 미국 상장 ETF. 배당마다 미국이 15% 를 떼고,
 //      연 금융소득이 커지면 종합과세 · 건보료가 따라붙는다.
+//   3) 일반 계좌 · QQQ — 커버드콜이 아닌 나스닥100 지수 ETF 원본. 배당은 연 0.5% 안팎(분기)으로 작고,
+//      수익의 대부분이 주가 상승에서 나온다. 미국 상장이라 배당 세금 흐름은 JEPQ 와 똑같다.
+//      종합과세 · 건보료의 2,000만원 문턱은 사람 기준이라, 일반 계좌 종목(JEPQ · QQQ)의 배당을 합산해 판정한다.
+//      ISA 의 소득은 그 합산에 들어가지 않는다 (findTaxLinkedAssets 참고).
 // tsconfig erasableSyntaxOnly 설정으로 enum 문법을 쓸 수 없어 const 객체 + 동일명 타입으로 대체한다.
 
 /** 계산기에서 굴릴 수 있는 종목 */
@@ -17,6 +21,8 @@ export const CalcAsset = {
     TIGER_NASDAQ100_CC: 'TIGER_NASDAQ100_CC',
     /** 2번 탭 — 일반 계좌로 담는 JEPQ */
     JEPQ: 'JEPQ',
+    /** 3번 탭 — 일반 계좌로 담는 QQQ (Invesco 나스닥100 지수 ETF) */
+    QQQ: 'QQQ',
 } as const
 
 export type CalcAsset = (typeof CalcAsset)[keyof typeof CalcAsset]
@@ -98,9 +104,23 @@ export const DEFAULT_COVERED_CALL_DRIFT_PERCENT = -2.5
  * 이 엔진은 주가가 오르면 주당 배당도 같은 비율로 올리므로(분배율 유지),
  * 지금 분배율(연 14% 대)에서 주가를 0 으로 둬야 세후 총수익이 연 12% 대 — 나스닥100 장기 수익률 아래 — 가 된다.
  * 여기서 주가를 더 올리려면 분배율이 지금보다 낮아지는 경우를 함께 생각해야 한다.
- * (실적 CAGR 을 그대로 쓰고 싶으면 '낙관' 프리셋이 그 값이다)
+ * ('낙관' 프리셋은 실적 CAGR(+5%)을 강세장 편향만큼 깎은 +3% 다)
  */
 export const DEFAULT_JEPQ_DRIFT_PERCENT = 0
+
+/**
+ * QQQ 의 기본 연 주가 변동률 (%) — DRIFT_PRESETS 의 '중립' 과 같은 값
+ *
+ * QQQ 는 콜을 팔지 않는 지수 ETF 라 상승분을 그대로 가져간다. 대신 배당은 연 0.47% 뿐이다.
+ * 중립값은 특정 구간 하나가 아니라 "언제 들어갔든 10년 들고 있었을 때의 평균"으로 잡는다.
+ *
+ * 실측 (Yahoo Finance 월봉, 1999-04 ~ 2026-11, 27.6년, 배당 제외 주가 기준)
+ *   · 10년 롤링 CAGR (213개 구간)  최저 -8.32% · 하위25% 9.57% · 중앙값 13.05% · 평균 12.09% · 상위25% 17.61% · 최고 21.70%
+ *   · 15년 롤링 CAGR (153개 구간)  최저 -0.24% · 하위25% 10.61% · 중앙값 13.16% · 평균 12.33% · 상위25% 16.41%
+ *   · 고정 구간  5년 10.64% · 10년 18.73% · 15년 17.89% · 20년 14.61% · 25년 11.99% · 상장 이후 27.6년 9.49%
+ * 10년 · 15년 롤링 평균과 25년 CAGR 이 모두 12% 언저리로 모여, 12% 를 중립으로 둔다.
+ */
+export const DEFAULT_QQQ_DRIFT_PERCENT = 12
 
 /**
  * 기초지수(나스닥100)의 장기 연 수익률 (%) — 가정이 과한지 판정하는 천장값.
@@ -213,11 +233,36 @@ export const DRIFT_PRESETS: Record<CalcAsset, Record<DriftScenario, DriftPreset>
         },
         [DriftScenario.OPTIMISTIC]: {
             label: '낙관',
-            percent: 5,
+            percent: 3,
             reason:
                 'JEPQ 상장 이후 실적 — 2022-05 $49.21 → 2026-09 $61.01, 4.3년 주가 CAGR +5.08%.' +
-                ' 같은 구간 나스닥100 이 연 29% 오른 초강세장이라, 그 장이 계속된다고 보는 가정이다' +
-                ' (총수익이 기초지수를 넘어 미리보기에 경고가 함께 뜬다).',
+                ' 다만 같은 구간 나스닥100 이 연 29% 오른 초강세장이라 실적치를 그대로 쓰지 않고' +
+                ' 그보다 낮춘 +3% 를 상단으로 둔다 (그래도 총수익이 기초지수를 넘으면 미리보기에 경고가 함께 뜬다).',
+        },
+    },
+    // QQQ 는 커버드콜이 아니라 분배금이 주가를 깎지 않는다 — 세 갈래 모두 QQQ 실제 월봉(1999-04~2026-11)의 롤링 CAGR 분포에서 잡는다
+    [CalcAsset.QQQ]: {
+        [DriftScenario.CONSERVATIVE]: {
+            label: '보수',
+            percent: 9.5,
+            reason:
+                'QQQ 10년 롤링 주가 CAGR 의 하위 25% (9.57%) — 들어간 시점이 나빴던 하단 구간.' +
+                ' 닷컴 고점 직후(1999-04)에 들어가 지금까지 들고 있었어도 27.6년 주가 CAGR 9.49% 가 나온 값과도 맞물린다.' +
+                ' (10년 단위 최악은 2000~2010 의 -8.32% 였다)',
+        },
+        [DriftScenario.NEUTRAL]: {
+            label: '중립',
+            percent: DEFAULT_QQQ_DRIFT_PERCENT,
+            reason:
+                'QQQ 10년 롤링 주가 CAGR 평균 12.09% (213개 구간) · 15년 롤링 평균 12.33% · 최근 25년 CAGR 11.99% —' +
+                ' 셋 다 12% 언저리로 모이는 평균값이다. 배당(연 0.47%)은 별도로 더해진다.',
+        },
+        [DriftScenario.OPTIMISTIC]: {
+            label: '낙관',
+            percent: 17.5,
+            reason:
+                'QQQ 10년 롤링 주가 CAGR 의 상위 25% (17.61%) — 최근 10년(18.73%) · 15년(17.89%) 같은 빅테크 강세장이' +
+                ' 앞으로도 이어진다고 보는 상단이다.',
         },
     },
 }
@@ -290,6 +335,8 @@ export interface CalcAssetMeta {
  *
  * JEPQ — 미국 상장 커버드콜 ETF. 배당 지급 시점에 미국이 15% 를 떼고, 연 금융소득이 커지면
  *   종합과세 · 건보료가 따라붙는다. 지금까지 이 계산기가 다뤄 온 기준 종목이다.
+ *
+ * QQQ — NEOS 나스닥100 하이인컴 ETF. 계좌·세금 흐름은 JEPQ 와 똑같고, 종합과세·건보료 판정도 JEPQ 와 합산한다.
  */
 export const CALC_ASSET_META: Record<CalcAsset, CalcAssetMeta> = {
     [CalcAsset.TIGER_NASDAQ100_CC]: {
@@ -336,10 +383,45 @@ export const CALC_ASSET_META: Record<CalcAsset, CalcAssetMeta> = {
         // 2026-08-10 기준 (USD)
         fallback: { sharePrice: 59.74, monthlyDividend: 0.70497 },
     },
+    [CalcAsset.QQQ]: {
+        order: 3,
+        label: 'QQQ',
+        shortLabel: 'QQQ',
+        symbol: 'QQQ',
+        ticker: 'QQQ',
+        fileTag: 'QQQ',
+        currency: AssetCurrency.USD,
+        accountType: AccountType.GENERAL,
+        accountLabel: '일반 계좌',
+        icon: '🇺🇸',
+        description: '일반 계좌 · QQQ 적립 시뮬레이션 (주가 성장 위주, 종합과세·건보료는 JEPQ 와 합산)',
+        // 분기 배당(3·6·9·12월)이라 최근 1회 지급액을 월 배당으로 쓰면 3배로 부풀려진다 — 최근 12개월 합계 ÷ 12 로 평탄화
+        dividendBasis: DividendBasis.TTM_AVERAGE,
+        dividendSource: DividendSource.NASDAQ,
+        // JEPQ 탭과 같은 이유로 "넣은 돈이 곧바로 QQQ 주식이 된다"는 한 갈래만 본다
+        supportsGrowthAsset: false,
+        defaultDriftPercent: DEFAULT_QQQ_DRIFT_PERCENT,
+        // 2026-11-19 기준 (USD) — 최근 4회 분배금 합계 $3.091 (배당률 약 0.47%) ÷ 12
+        fallback: { sharePrice: 659.51, monthlyDividend: 0.2576 },
+    },
 }
 
-/** 탭 배치 순서 — 왼쪽부터 1번(TIGER 커버드콜 · ISA), 2번(JEPQ · 일반) */
-export const CALC_ASSET_ORDER: CalcAsset[] = [CalcAsset.TIGER_NASDAQ100_CC, CalcAsset.JEPQ]
+/** 탭 배치 순서 — 왼쪽부터 1번(TIGER 커버드콜 · ISA), 2번(JEPQ · 일반), 3번(QQQ · 일반) */
+export const CALC_ASSET_ORDER: CalcAsset[] = [CalcAsset.TIGER_NASDAQ100_CC, CalcAsset.JEPQ, CalcAsset.QQQ]
+
+/**
+ * 종합과세 · 건보료 판정을 함께 묶는 상대 종목 목록 — 자기 자신은 뺀다
+ *
+ * 2,000만원 문턱은 계좌가 아니라 사람 기준이라, 일반 계좌에 담은 종목(JEPQ · QQQ)의 배당은 한 덩어리로 합산된다.
+ * ISA 계좌의 소득은 애초에 그 합산에 들어가지 않으므로 ISA 종목은 누구와도 묶이지 않는다 (빈 배열).
+ * @param asset 기준 종목
+ */
+export function findTaxLinkedAssets(asset: CalcAsset): CalcAsset[] {
+    if (CALC_ASSET_META[asset].accountType !== AccountType.GENERAL) return []
+    return CALC_ASSET_ORDER.filter(
+        (other) => other !== asset && CALC_ASSET_META[other].accountType === AccountType.GENERAL,
+    )
+}
 
 /** 진입 시 기본으로 열리는 종목 탭 */
 export const DEFAULT_CALC_ASSET: CalcAsset = CalcAsset.TIGER_NASDAQ100_CC
@@ -351,6 +433,8 @@ export const DEFAULT_CALC_ASSET: CalcAsset = CalcAsset.TIGER_NASDAQ100_CC
  */
 export const LEGACY_CALC_ASSET_KEY: Record<string, CalcAsset> = {
     TIGER_NASDAQ100: CalcAsset.TIGER_NASDAQ100_CC,
+    // 3번 탭이 QQQI(커버드콜)에서 QQQ(지수 ETF)로 바뀌었다 — 적립 계획은 살리고, 주가 변동률은 QQQ 기준으로 다시 고르게 된다
+    QQQI: CalcAsset.QQQ,
 }
 
 /** 통화별 금액 단위 표기 — 상단 카드의 unit 칸에 쓴다 */

@@ -85,8 +85,10 @@ export const RowLabel = {
     DIVIDEND_ISA: '배당금',
     /** 월 정액 인출 구간에서만 노출 — 그 달 실제로 꺼낸 금액 */
     WITHDRAW_PAID: '인출액(생활비)',
+    /** 일시 매도 계획이 있을 때만 노출 — 그 달 한 번에 팔아서 꺼낸 금액 */
+    SELL_PAID: '매도 인출액',
     /**
-     * 월 정액 인출 구간에서만 노출 — 계좌에 남은 총액(주식 평가 + 예수금 + 배당현금).
+     * 월 정액 인출 · 일시 매도가 있을 때만 노출 — 계좌에 남은 총액(주식 평가 + 예수금 + 배당현금).
      * 인출 시나리오에서는 "얼마 남았나"가 핵심이고, 이 값이 0 이 되는 달이 곧 고갈 시점이다.
      * 누적 매수금액은 주식을 팔아도 줄지 않으므로 잔액 판단에 쓸 수 없다.
      */
@@ -128,6 +130,7 @@ export interface GridRowDef {
         | 'growthBalance'
         | 'netContribution'
         | 'withdrawPaid'
+        | 'sellPaid'
         | 'accountRemaining'
     >
     excelFormat?: string
@@ -196,7 +199,17 @@ export const WITHDRAW_PAID_ROW: GridRowDef = {
 }
 
 /**
- * 계좌 잔액 행 정의 — 인출 계획이 있는 시트에만 붙인다.
+ * 일시 매도 행 정의 — 일시 매도 계획이 있는 시트에만 붙인다.
+ * 매도한 달에만 값이 있고 나머지 달은 0 이다.
+ */
+export const SELL_PAID_ROW: GridRowDef = {
+    label: RowLabel.SELL_PAID,
+    field: 'sellPaid',
+    excelFormat: '#,##0',
+}
+
+/**
+ * 계좌 잔액 행 정의 — 인출 · 일시 매도 계획이 있는 시트에만 붙인다.
  * 이 행이 0 으로 떨어지는 달이 곧 "더 이상 뽑을 수 없는" 시점이다.
  */
 export const REMAINING_ROW: GridRowDef = {
@@ -213,6 +226,8 @@ export interface GridRowOptions {
     isIsa: boolean
     /** 월 정액 인출 계획이 있는지. true 면 인출액 + 계좌 잔액 행을 얹는다 */
     hasWithdrawSchedule: boolean
+    /** 일시 매도 계획이 있는지. true 면 매도 인출액 + 계좌 잔액 행을 얹는다 */
+    hasSellSchedule: boolean
 }
 
 /**
@@ -224,7 +239,10 @@ export function buildGridRows(options: GridRowOptions): GridRowDef[] {
 
     // 1) 인출 계획이 있으면 "얼마 꺼냈고 얼마 남았는지"를 맨 아래에 이어 붙인다.
     //    계좌 잔액을 마지막에 두어 0 으로 떨어지는 지점이 표 끝에서 바로 읽히게 한다.
-    if (options.hasWithdrawSchedule) rows.push(WITHDRAW_PAID_ROW, REMAINING_ROW)
+    //    둘 다 있으면 계좌 잔액 행은 한 번만 붙인다.
+    if (options.hasWithdrawSchedule) rows.push(WITHDRAW_PAID_ROW)
+    if (options.hasSellSchedule) rows.push(SELL_PAID_ROW)
+    if (options.hasWithdrawSchedule || options.hasSellSchedule) rows.push(REMAINING_ROW)
 
     // 2) 확정수익 평가액은 성격이 다른 별도 통이라 맨 위에 올린다
     return options.hasGrowth ? [GROWTH_ROW, ...rows] : rows

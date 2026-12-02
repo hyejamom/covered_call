@@ -321,6 +321,11 @@ function normalizeShape(workbooks: Workbook[]): Workbook[] {
                         // 7) 투입 대상 — 확정수익으로 명시된 것만 남기고 나머지는 전부 주력 종목 매수로 본다.
                         //    v2 이하 저장본의 'JEPQ' 값도 여기서 자연스럽게 MAIN 으로 흡수된다.
                         target: event.target === InvestTarget.GROWTH ? InvestTarget.GROWTH : InvestTarget.MAIN,
+                        // 8) 전량 매도 — 일시 매도 도입 이전 저장본에는 없던 칸이라 "지정 금액만 판다"로 채운다
+                        sellAll: typeof event.sellAll === 'boolean' ? event.sellAll : false,
+                        // 9) 회수 매수 기간 — 도입 이전 저장본은 "보유주 전체 평균"으로 돌던 것이라 빈 값으로 채운다
+                        lotStartYm: typeof event.lotStartYm === 'string' ? event.lotStartYm : '',
+                        lotEndYm: typeof event.lotEndYm === 'string' ? event.lotEndYm : '',
                     }
                 }),
             })),
@@ -343,7 +348,18 @@ function renameLegacyAssetKeys(source: Partial<Record<string, AssetStateDto>>): 
 
         // 옛 키는 지우고, 현재 키가 비어 있을 때만 그 자리로 옮긴다 (둘 다 있으면 현재 키가 정본)
         delete renamed[legacyKey]
-        if (renamed[currentKey] === undefined) renamed[currentKey] = legacySlice
+        if (renamed[currentKey] !== undefined) return
+
+        // 종목이 바뀌면(QQQI 커버드콜 → QQQ 지수 ETF) 옛 종목 기준의 주가 변동률은 의미가 없다 —
+        // 적립 계획(탭 · 이벤트)은 그대로 살리고, 변동률만 새 종목의 중립값으로 갈아 끼운다
+        const workbooks = Array.isArray(legacySlice.workbooks) ? legacySlice.workbooks : []
+        renamed[currentKey] = {
+            ...legacySlice,
+            workbooks: workbooks.map((workbook) => ({
+                ...workbook,
+                sharePriceDriftPercent: CALC_ASSET_META[currentKey].defaultDriftPercent,
+            })),
+        }
     })
 
     return renamed

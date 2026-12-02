@@ -1,7 +1,7 @@
 import { useState, type DragEvent } from 'react'
 import type { CalcAsset } from '../constants/assetConstants'
 import { DragMime } from '../constants/dragConstants'
-import type { SimulationConstants } from '../types/simulation'
+import type { LinkedIncome, SimulationConstants } from '../types/simulation'
 import type { SheetTabDragPayload, Workbook } from '../types/workbook'
 import ExcelDownloadButton from './ExcelDownloadButton'
 import RenameInput from './RenameInput'
@@ -23,6 +23,8 @@ interface WorkbookGroupProps {
     constants: SimulationConstants
     /** 지금 보고 있는 종목 탭 — 단독 다운로드 파일명에 반영된다 */
     asset: CalcAsset
+    /** 파일별 세금 연동 상대 소득 — 단독 다운로드도 화면과 같은 합산 기준으로 종소세·건보료를 적는다 */
+    resolveLinkedIncomes: (workbook: Workbook) => LinkedIncome[]
     activeTabId: string
     editingTabId: string | null
     editingWorkbookId: string | null
@@ -153,6 +155,7 @@ function WorkbookGroup(props: WorkbookGroupProps) {
                         workbooks={[props.workbook]}
                         constants={props.constants}
                         asset={props.asset}
+                        resolveLinkedIncomes={props.resolveLinkedIncomes}
                         compact
                     />
                     <button

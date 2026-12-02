@@ -1,6 +1,6 @@
 {
   "version": 5,
-  "savedAt": "2026-09-29T08:49:33.295Z",
+  "savedAt": "2026-12-02T08:23:24.521Z",
   "entries": [
     {
       "date": "2026-07-13",
@@ -193,6 +193,814 @@
       "memo": "주누랑코디디공연",
       "amount": 85000,
       "id": "led_1789956164224_11"
+    },
+    {
+      "date": "2026-10-01",
+      "kind": "EXPENSE",
+      "category": "교통",
+      "memo": "택시비",
+      "amount": 9100,
+      "id": "led_1791355333852_1"
+    },
+    {
+      "date": "2026-10-01",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1791355344466_3"
+    },
+    {
+      "date": "2026-10-01",
+      "kind": "EXPENSE",
+      "category": "기타지출",
+      "memo": "OTT(밀리의서재)",
+      "amount": 4960,
+      "id": "led_1791355364704_5"
+    },
+    {
+      "date": "2026-10-03",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "폴로셔츠",
+      "amount": 104000,
+      "id": "led_1791355385024_7"
+    },
+    {
+      "date": "2026-10-06",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "약국(감기)",
+      "amount": 3000,
+      "id": "led_1791355406141_9"
+    },
+    {
+      "date": "2026-10-07",
+      "kind": "EXPENSE",
+      "category": "교통",
+      "memo": "택시비",
+      "amount": 6200,
+      "id": "led_1792738493453_1"
+    },
+    {
+      "date": "2026-10-07",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1792738506024_3"
+    },
+    {
+      "date": "2026-10-08",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1792738514242_5"
+    },
+    {
+      "date": "2026-10-10",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(꼬북칩/간식)",
+      "amount": 1700,
+      "id": "led_1792738780655_7"
+    },
+    {
+      "date": "2026-10-10",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "응응스크르(아이스크림/간식)",
+      "amount": 2000,
+      "id": "led_1792738796520_9"
+    },
+    {
+      "date": "2026-10-10",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(제로사이다1+1)",
+      "amount": 2100,
+      "id": "led_1792738819552_11"
+    },
+    {
+      "date": "2026-10-10",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "약국(타이레놀2개)",
+      "amount": 6000,
+      "id": "led_1792738842889_13"
+    },
+    {
+      "date": "2026-10-11",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "약국(타이레놀500)",
+      "amount": 3000,
+      "id": "led_1792738871873_15"
+    },
+    {
+      "date": "2026-10-11",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(스낵면,삼각김밥/저녁밥)",
+      "amount": 4500,
+      "id": "led_1792738906074_17"
+    },
+    {
+      "date": "2026-10-12",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(두유1+1)",
+      "amount": 1600,
+      "id": "led_1792738931187_19"
+    },
+    {
+      "date": "2026-10-12",
+      "kind": "EXPENSE",
+      "category": "통신",
+      "memo": "KB통신비",
+      "amount": 81590,
+      "id": "led_1792738955609_21"
+    },
+    {
+      "date": "2026-10-13",
+      "kind": "EXPENSE",
+      "category": "교통",
+      "memo": "택시비",
+      "amount": 5700,
+      "id": "led_1792738966827_23"
+    },
+    {
+      "date": "2026-10-13",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "점심외식(쌀국수)",
+      "amount": 15000,
+      "id": "led_1792738987632_25"
+    },
+    {
+      "date": "2026-10-15",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "노브랜드(견과류/간식)",
+      "amount": 5580,
+      "id": "led_1792739017608_27"
+    },
+    {
+      "date": "2026-10-15",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1792739024868_29"
+    },
+    {
+      "date": "2026-10-16",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(제로사이다1+1)",
+      "amount": 2100,
+      "id": "led_1792739044836_31"
+    },
+    {
+      "date": "2026-10-16",
+      "kind": "EXPENSE",
+      "category": "통신",
+      "memo": "LGU+",
+      "amount": 16500,
+      "id": "led_1792739058876_33"
+    },
+    {
+      "date": "2026-10-17",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(육회1+1,너구링,커피우유)",
+      "amount": 13900,
+      "id": "led_1792739104268_35"
+    },
+    {
+      "date": "2026-10-18",
+      "kind": "EXPENSE",
+      "category": "문화/여가",
+      "memo": "픽고유료멤버쉽",
+      "amount": 4990,
+      "id": "led_1792739159140_37"
+    },
+    {
+      "date": "2026-10-19",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1792739168373_39"
+    },
+    {
+      "date": "2026-10-20",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점(샌드위치/점심밥)",
+      "amount": 3300,
+      "id": "led_1792739190607_41"
+    },
+    {
+      "date": "2026-10-21",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1792739200005_43"
+    },
+    {
+      "date": "2026-10-22",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "점심외식(순두부찌개)",
+      "amount": 10000,
+      "id": "led_1792739216800_45"
+    },
+    {
+      "date": "2026-10-23",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "점심외식(라볶이)",
+      "amount": 7000,
+      "id": "led_1792739239212_47"
+    },
+    {
+      "date": "2026-10-24",
+      "kind": "EXPENSE",
+      "category": "경조사",
+      "memo": "이모용돈",
+      "amount": 200000,
+      "id": "led_1792998236928_1"
+    },
+    {
+      "date": "2026-10-25",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다크서클 크림",
+      "amount": 43800,
+      "id": "led_1792998263427_3"
+    },
+    {
+      "date": "2026-10-26",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "점심아이스크림x4",
+      "amount": 8000,
+      "id": "led_1793088557918_1"
+    },
+    {
+      "date": "2026-10-26",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "저녁신라면x2",
+      "amount": 2000,
+      "id": "led_1793088567501_3"
+    },
+    {
+      "date": "2026-10-27",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1793088582442_5"
+    },
+    {
+      "date": "2026-10-27",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "약국-멀미약",
+      "amount": 4000,
+      "id": "led_1794208970134_1"
+    },
+    {
+      "date": "2026-10-27",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "공항롯데리아",
+      "amount": 20300,
+      "id": "led_1794208988625_3"
+    },
+    {
+      "date": "2026-11-02",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1794209004662_5"
+    },
+    {
+      "date": "2026-11-02",
+      "kind": "EXPENSE",
+      "category": "교육",
+      "memo": "코딩애플Spring강의",
+      "amount": 76500,
+      "id": "led_1794209024839_7"
+    },
+    {
+      "date": "2026-11-02",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "꼭멤버쉽",
+      "amount": 2900,
+      "id": "led_1794209038285_9"
+    },
+    {
+      "date": "2026-11-02",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "배달-저녁-국밥",
+      "amount": 28000,
+      "id": "led_1794209052366_11"
+    },
+    {
+      "date": "2026-11-03",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "메가도스",
+      "amount": 25900,
+      "id": "led_1794209071586_13"
+    },
+    {
+      "date": "2026-11-04",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-저녁-스파게티",
+      "amount": 3900,
+      "id": "led_1794209088116_15"
+    },
+    {
+      "date": "2026-11-05",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-간식-콜라",
+      "amount": 2600,
+      "id": "led_1794209117294_17"
+    },
+    {
+      "date": "2026-11-06",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "마트-간식-프링글스x4",
+      "amount": 7250,
+      "id": "led_1794209143723_19"
+    },
+    {
+      "date": "2026-11-07",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "지마켓-아이라이너",
+      "amount": 9500,
+      "id": "led_1794209165363_21"
+    },
+    {
+      "date": "2026-11-08",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-저녁-라면",
+      "amount": 6490,
+      "id": "led_1794209199165_25"
+    },
+    {
+      "date": "2026-11-08",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "정육점-저녁-목삻200g",
+      "amount": 7400,
+      "id": "led_1794209215051_27"
+    },
+    {
+      "date": "2026-11-09",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1794209225738_29"
+    },
+    {
+      "date": "2026-11-09",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-간식-초코파이",
+      "amount": 900,
+      "id": "led_1794209236646_31"
+    },
+    {
+      "date": "2026-11-09",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "쿠팡-영양제-질유산균",
+      "amount": 31700,
+      "id": "led_1794271173569_1"
+    },
+    {
+      "date": "2026-11-09",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-저녁-오뎅,라면",
+      "amount": 3800,
+      "id": "led_1794271186979_3"
+    },
+    {
+      "date": "2026-11-10",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "지마켓-식비-삼겹살2kg",
+      "amount": 18500,
+      "id": "led_1794271210533_5"
+    },
+    {
+      "date": "2026-11-13",
+      "kind": "EXPENSE",
+      "category": "교통",
+      "memo": "택시비",
+      "amount": 6200,
+      "id": "led_1795746290263_1"
+    },
+    {
+      "date": "2026-11-13",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "ㅇㅇㅅㅋㄹ",
+      "amount": 2600,
+      "id": "led_1795746309302_3"
+    },
+    {
+      "date": "2026-11-14",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "돈까스세트",
+      "amount": 14500,
+      "id": "led_1795746328070_5"
+    },
+    {
+      "date": "2026-11-14",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "붕어빵",
+      "amount": 2000,
+      "id": "led_1795746341397_7"
+    },
+    {
+      "date": "2026-11-15",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점간식",
+      "amount": 9200,
+      "id": "led_1795746355184_9"
+    },
+    {
+      "date": "2026-11-15",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "박수홍갈비탕",
+      "amount": 31000,
+      "id": "led_1795746365804_11"
+    },
+    {
+      "date": "2026-11-16",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795746379244_13"
+    },
+    {
+      "date": "2026-11-17",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795746390095_15"
+    },
+    {
+      "date": "2026-11-19",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "지마켓-마스크100개",
+      "amount": 9690,
+      "id": "led_1795746415298_17"
+    },
+    {
+      "date": "2026-11-19",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "쿠팡-양지사다이어리",
+      "amount": 15500,
+      "id": "led_1795746427095_19"
+    },
+    {
+      "date": "2026-11-19",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795746437701_21"
+    },
+    {
+      "date": "2026-11-19",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "점심-굴국밥",
+      "amount": 12000,
+      "id": "led_1795746459572_23"
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "이빈후과",
+      "amount": 10200,
+      "id": "led_1795746472817_25"
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "EXPENSE",
+      "category": "의료",
+      "memo": "약국-감기약",
+      "amount": 4600,
+      "id": "led_1795746486669_27"
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "저녁밥-편의점-컵라면3개",
+      "amount": 4900,
+      "id": "led_1795746512695_29"
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다이소-간식,돈봉투",
+      "amount": 8000,
+      "id": "led_1795746530689_31"
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "택시비",
+      "amount": 5800,
+      "id": "led_1795746542008_33"
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "INCOME",
+      "category": "부수입",
+      "memo": "주누용돈",
+      "amount": 50000,
+      "id": "led_1795753108331_35"
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "간식-센베이과자",
+      "amount": 5000,
+      "id": "led_1795753122143_37"
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "간식-붕어빵",
+      "amount": 2000,
+      "id": "led_1795753132410_39"
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "가래떡",
+      "amount": 6000,
+      "id": "led_1795753145492_41"
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "장보기",
+      "amount": 46010,
+      "id": "led_1795753174780_43"
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795753191144_45"
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "EXPENSE",
+      "category": "혜자",
+      "memo": "혜자김장조끼",
+      "amount": 8900,
+      "id": "led_1795753216683_47"
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다이소-스티커",
+      "amount": 4000,
+      "id": "led_1795753232321_49"
+    },
+    {
+      "date": "2026-11-24",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795753242401_51"
+    },
+    {
+      "date": "2026-11-24",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "쿠팡-스티커세트",
+      "amount": 7500,
+      "id": "led_1795753262252_53"
+    },
+    {
+      "date": "2026-11-24",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다이소-목공풀",
+      "amount": 1000,
+      "id": "led_1795753275227_55"
+    },
+    {
+      "date": "2026-11-24",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-과자",
+      "amount": 3400,
+      "id": "led_1795753287326_57"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "지마켓-유산균",
+      "amount": 920,
+      "id": "led_1795753306085_59"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795753313103_61"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "간식-붕어빵",
+      "amount": 6000,
+      "id": "led_1795753326124_63"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "EXPENSE",
+      "category": "문화/여가",
+      "memo": "유튜브프리미엄",
+      "amount": 68373,
+      "id": "led_1795753341778_65"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "간식-아이스크림",
+      "amount": 1200,
+      "id": "led_1795753356004_67"
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "INCOME",
+      "category": "급여",
+      "memo": "주누아이스크림",
+      "amount": 1400,
+      "id": "led_1795753368766_69"
+    },
+    {
+      "date": "2026-11-26",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795753383652_71"
+    },
+    {
+      "date": "2026-11-26",
+      "kind": "EXPENSE",
+      "category": "문화/여가",
+      "memo": "로또",
+      "amount": 5000,
+      "id": "led_1795753391742_73"
+    },
+    {
+      "date": "2026-11-26",
+      "kind": "INCOME",
+      "category": "부수입",
+      "memo": "당근-시계판매",
+      "amount": 30000,
+      "id": "led_1795753408588_75"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "EXPENSE",
+      "category": "교통",
+      "memo": "택시비",
+      "amount": 6000,
+      "id": "led_1795753429545_77"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "구내식당",
+      "amount": 6500,
+      "id": "led_1795753437121_79"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "EXPENSE",
+      "category": "기타지출",
+      "memo": "GPT PRO 업그레이드",
+      "amount": 159000,
+      "id": "led_1795753472962_81"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-새우깡,콜라",
+      "amount": 4200,
+      "id": "led_1796100657427_1"
+    },
+    {
+      "date": "2026-11-28",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다이소-스티커",
+      "amount": 5000,
+      "id": "led_1796100673550_3"
+    },
+    {
+      "date": "2026-11-28",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-꼬북칩",
+      "amount": 1700,
+      "id": "led_1796100684390_5"
+    },
+    {
+      "date": "2026-11-28",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "대학모임",
+      "amount": 34400,
+      "id": "led_1796100692772_7"
+    },
+    {
+      "date": "2026-11-29",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "배달-파파존스",
+      "amount": 35000,
+      "id": "led_1796100703506_9"
+    },
+    {
+      "date": "2026-11-29",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "편의점-간식",
+      "amount": 9900,
+      "id": "led_1796100715370_11"
+    },
+    {
+      "date": "2026-11-30",
+      "kind": "EXPENSE",
+      "category": "식비",
+      "memo": "외식-애슐리",
+      "amount": 39800,
+      "id": "led_1796100728316_13"
+    },
+    {
+      "date": "2026-11-30",
+      "kind": "EXPENSE",
+      "category": "쇼핑",
+      "memo": "다이소-스티커,떡메모지",
+      "amount": 9000,
+      "id": "led_1796100742598_15"
     }
   ],
   "cards": [
@@ -215,7 +1023,7 @@
       "months": 0,
       "amount": 83200,
       "id": "fix_1786523660527_7",
-      "endYm": ""
+      "endYm": "2026-10"
     },
     {
       "type": "RECURRING",
@@ -223,7 +1031,7 @@
       "cardId": "card_1786518281595_5",
       "category": "교통",
       "startYm": "2026-07",
-      "endYm": "",
+      "endYm": "2026-09",
       "months": 0,
       "amount": 85700,
       "id": "fix_1786523677284_9"
@@ -237,7 +1045,7 @@
       "months": 0,
       "amount": 83160,
       "id": "fix_1786523696462_11",
-      "endYm": ""
+      "endYm": "2026-09"
     },
     {
       "type": "RECURRING",
@@ -270,7 +1078,7 @@
       "months": 0,
       "amount": 108792,
       "id": "fix_1786523752890_17",
-      "endYm": ""
+      "endYm": "2027-01"
     },
     {
       "type": "RECURRING",
@@ -281,7 +1089,7 @@
       "months": 0,
       "amount": 107472,
       "id": "fix_1786523763457_19",
-      "endYm": ""
+      "endYm": "2027-01"
     },
     {
       "type": "INSTALLMENT",
@@ -351,17 +1159,6 @@
     },
     {
       "type": "RECURRING",
-      "name": "엄마생활비",
-      "cardId": "",
-      "category": "경조사",
-      "startYm": "2026-07",
-      "endYm": "",
-      "months": 0,
-      "amount": 400000,
-      "id": "fix_1786524896737_1"
-    },
-    {
-      "type": "RECURRING",
       "name": "주누생활비",
       "cardId": "",
       "category": "주거/관리",
@@ -402,7 +1199,7 @@
       "months": 0,
       "amount": 50000,
       "id": "fix_1786525033731_9",
-      "endYm": ""
+      "endYm": "2026-10"
     },
     {
       "type": "RECURRING",
@@ -473,13 +1270,112 @@
     {
       "type": "INSTALLMENT",
       "name": "케이스티파이",
-      "cardId": "card_1786518281595_5",
+      "cardId": "card_1786518275692_3",
       "category": "쇼핑",
       "startYm": "2026-09",
       "endYm": "",
       "months": 3,
       "amount": 80700,
       "id": "fix_1790671772439_1"
+    },
+    {
+      "type": "RECURRING",
+      "name": "교통비",
+      "cardId": "card_1786518275692_3",
+      "category": "교통",
+      "startYm": "2026-10",
+      "endYm": "",
+      "months": 0,
+      "amount": 80000,
+      "id": "fix_1792739432295_51"
+    },
+    {
+      "type": "RECURRING",
+      "name": "현대해상",
+      "cardId": "card_1786518275692_3",
+      "category": "식비",
+      "startYm": "2026-10",
+      "endYm": "",
+      "months": 0,
+      "amount": 83160,
+      "id": "fix_1792739689883_1"
+    },
+    {
+      "type": "RECURRING",
+      "name": "엄빠보험비차액",
+      "cardId": "card_1786518275692_3",
+      "category": "보험",
+      "startYm": "2027-02",
+      "endYm": "",
+      "months": 0,
+      "amount": 16264,
+      "id": "fix_1792739874840_3"
+    },
+    {
+      "type": "RECURRING",
+      "name": "혜자병원비",
+      "cardId": "",
+      "category": "혜자",
+      "startYm": "2026-10",
+      "endYm": "",
+      "months": 0,
+      "amount": 50000,
+      "id": "fix_1793152658300_1"
+    },
+    {
+      "type": "RECURRING",
+      "name": "엄마생활비",
+      "cardId": "",
+      "category": "경조사",
+      "startYm": "2026-07",
+      "endYm": "2027-01",
+      "months": 0,
+      "amount": 400000,
+      "id": "fix_1793154366708_1"
+    },
+    {
+      "type": "RECURRING",
+      "name": "대명(정기)",
+      "cardId": "card_1786518275692_3",
+      "category": "저축/투자",
+      "startYm": "2026-11",
+      "endYm": "",
+      "months": 0,
+      "amount": 83200,
+      "id": "fix_1796199008758_1"
+    },
+    {
+      "type": "RECURRING",
+      "name": "혜자유치원비",
+      "cardId": "",
+      "category": "혜자",
+      "startYm": "2026-11",
+      "endYm": "",
+      "months": 0,
+      "amount": 50000,
+      "id": "fix_1796199152409_5"
+    },
+    {
+      "type": "RECURRING",
+      "name": "ISA계좌",
+      "cardId": "",
+      "category": "경조사",
+      "startYm": "2026-11",
+      "endYm": "",
+      "months": 0,
+      "amount": 200000,
+      "id": "fix_1796199351277_7"
+    },
+    {
+      "type": "RECURRING",
+      "name": "JEPQ",
+      "cardId": "",
+      "category": "저축/투자",
+      "startYm": "2026-11",
+      "endYm": "",
+      "months": 0,
+      "amount": 400000,
+      "id": "fix_1796199803688_3"
     }
   ],
   "fixedIncomes": [
@@ -521,6 +1417,36 @@
       "cardId": "card_1786518281595_5",
       "ym": "2026-09",
       "total": 400000
+    },
+    {
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-10",
+      "total": 892264
+    },
+    {
+      "cardId": "card_1786518281595_5",
+      "ym": "2026-10",
+      "total": 467090
+    },
+    {
+      "cardId": "card_1786518281595_5",
+      "ym": "2026-11",
+      "total": 307650
+    },
+    {
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-11",
+      "total": 1424007
+    },
+    {
+      "cardId": "card_1786518281595_5",
+      "ym": "2026-12",
+      "total": 307650
+    },
+    {
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-12",
+      "total": 1424007
     }
   ],
   "errands": [
@@ -579,6 +1505,34 @@
       "ym": "2026-09",
       "memo": "바디워시",
       "amount": 10000
+    },
+    {
+      "id": "err_1792998357299_7",
+      "cardId": "card_1786518281595_5",
+      "ym": "2026-10",
+      "memo": "TV(3개월)",
+      "amount": 160000
+    },
+    {
+      "id": "err_1793696007752_1",
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-10",
+      "memo": "푸마티셔츠",
+      "amount": 51000
+    },
+    {
+      "id": "err_1796199098470_3",
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-11",
+      "memo": "TV",
+      "amount": 160000
+    },
+    {
+      "id": "err_1796199736480_1",
+      "cardId": "card_1786518275692_3",
+      "ym": "2026-12",
+      "memo": "TV",
+      "amount": 160000
     }
   ]
 }

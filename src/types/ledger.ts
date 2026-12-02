@@ -142,6 +142,8 @@ export interface FixedCostCharge {
     amount: number
     /** 할부 진행 회차 (1부터). 진짜 고정비는 0 */
     round: number
+    /** 대납으로 깎인 금액 — 엄마생활비만 해당. amount 는 이미 차감된 값이다 (원래 금액 = amount + deducted) */
+    deducted: number
 }
 
 /** 카드 1장의 그 달 정산 */
@@ -159,7 +161,12 @@ export interface CardMonthlyStatement {
     errands: CardErrand[]
     /** 그 달 이 카드의 대납 합계 */
     errand: number
-    /** 실제 사용한 금액 = 청구 총액 - (할부 + 고정비) - 대납. 총액 미입력이면 null */
+    /**
+     * 대납이 엄마생활비 차감으로 처리됐는지 — true 면 용돈 쪽이 이미 깎였으므로
+     * 카드 사용액에서는 빼지 않는다 (양쪽에서 다 빼면 그 돈이 지출에서 통째로 사라진다)
+     */
+    errandAbsorbed: boolean
+    /** 실제 사용한 금액 = 청구 총액 - (할부 + 고정비) - 대납(용돈 차감 달은 제외). 총액 미입력이면 null */
     actual: number | null
 }
 

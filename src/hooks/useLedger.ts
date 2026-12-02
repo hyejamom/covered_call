@@ -7,6 +7,7 @@ import {
     toErrandTotalOfMonth,
     toIncomesOfMonth,
     toLivingCost,
+    isErrandAbsorbed,
 } from '../services/ledgerEngine'
 import { fetchRemoteLedger, saveRemoteLedger } from '../services/ledgerApiService'
 import { loadLedger, saveLedger, toRestoredSnapshot, type LedgerSnapshot } from '../services/ledgerStorageService'
@@ -234,7 +235,8 @@ export function useLedger() {
         .sort(compareEntries)
 
     // 2) 그 달에 청구되는 고정비 — 할부는 회차 범위 안에 든 것만 살아남는다
-    const charges: FixedCostCharge[] = toChargesOfMonth(fixedCosts, selectedYm)
+    //    엄마생활비는 그 달 대납 합계만큼 깎여서 잡힌다
+    const charges: FixedCostCharge[] = toChargesOfMonth(fixedCosts, selectedYm, errands)
     const fixedTotal: number = charges.reduce((sum, charge) => sum + charge.amount, 0)
 
     // 3) 그 달에 들어오는 고정 수입 — 시작 월 이후면 매월 같은 금액이 잡힌다
@@ -248,7 +250,8 @@ export function useLedger() {
     const cardUsedTotal: number = toCardUsedOfMonth(charges, statements, errands, selectedYm)
 
     // 5-1) 그 달 대납 합계 — 위 카드 사용액에서 이미 빠진 금액. 얼마를 걷어냈는지 화면에 알리는 용도
-    const errandTotal: number = toErrandTotalOfMonth(errands, selectedYm)
+    //      엄마생활비에서 차감된 달은 카드 사용액에서 빼지 않았으므로 0
+    const errandTotal: number = isErrandAbsorbed(charges) ? 0 : toErrandTotalOfMonth(errands, selectedYm)
 
     // 6) 월 요약 — "이번 달 얼마 남길 수 있나"를 세운다.
     //    직접 입력한 지출은 대개 카드로 긁은 큰 건이라 카드 사용액 안에 이미 있다.

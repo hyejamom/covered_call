@@ -151,7 +151,12 @@ function buildMonthSheet(report: LedgerMonthReport): SheetData {
         report.charges.forEach((charge) => {
             rows.push([
                 textCell(FIXED_COST_TYPE_LABEL[charge.cost.type]),
-                textCell(charge.cost.name),
+                // 엄마생활비가 대납만큼 깎인 달은 원래 금액과 차감액을 이름 옆에 남긴다
+                textCell(
+                    charge.deducted > 0
+                        ? `${charge.cost.name} (${(charge.amount + charge.deducted).toLocaleString()} − ${ERRAND_LABEL} ${charge.deducted.toLocaleString()})`
+                        : charge.cost.name,
+                ),
                 textCell(charge.cost.category),
                 textCell(charge.round > 0 ? `${charge.round}/${charge.cost.months}` : '-'),
                 moneyCell(charge.amount),
@@ -177,7 +182,8 @@ function buildMonthSheet(report: LedgerMonthReport): SheetData {
                 moneyCell(statement.total),
                 moneyCell(statement.installment),
                 moneyCell(statement.recurring),
-                moneyCell(statement.errand),
+                // 엄마생활비에서 차감된 달은 카드에서 빼지 않았으므로 0으로 적는다 (내역은 아래에 그대로 펼친다)
+                moneyCell(statement.errandAbsorbed ? 0 : statement.errand),
                 moneyCell(statement.actual, true),
             ])
 
@@ -185,7 +191,10 @@ function buildMonthSheet(report: LedgerMonthReport): SheetData {
             statement.errands.forEach((errand) => {
                 rows.push([
                     textCell(''),
-                    textCell(`└ ${errand.memo === '' ? '(내용 없음)' : errand.memo}`),
+                    textCell(
+                        `└ ${errand.memo === '' ? '(내용 없음)' : errand.memo}` +
+                            (statement.errandAbsorbed ? ' (엄마생활비에서 차감)' : ''),
+                    ),
                     textCell(''),
                     textCell(''),
                     moneyCell(errand.amount),

@@ -10,9 +10,16 @@ import {
 } from '../constants/gridConstants'
 import { formatKrw, toAgeInYear } from '../utils/format'
 import type { GridRowDef } from '../constants/gridConstants'
-import type { IsaLimitStatus, SimulationConstants, SimulationResult, WorkbookYearSummary } from '../types/simulation'
+import type {
+    IsaLimitStatus,
+    LinkedIncome,
+    SimulationConstants,
+    SimulationResult,
+    WorkbookYearSummary,
+    YearlySummary,
+} from '../types/simulation'
 import type { Workbook } from '../types/workbook'
-import { hasGrowthPlan, hasWithdrawSchedule, runWorkbookSimulation, toYm } from './simulationEngine'
+import { hasGrowthPlan, hasSellSchedule, hasWithdrawSchedule, runWorkbookSimulation, toYm } from './simulationEngine'
 
 // ══════════ 스타일 상수 ══════════
 
@@ -82,6 +89,7 @@ export function toSheetName(rawName: string, index: number, usedNames: Set<strin
  * @param isa 이 시트의 ISA 납입한도 점검 결과 (일반 계좌면 applies=false)
  * @param firstSellYm 원금을 헐기 시작한 연월 (인출 계획이 없으면 null)
  * @param depletedYm 계좌가 바닥난 연월 (없으면 null)
+ * @param sheetYear 이 시트의 그 해 요약 — 일시 매도액·양도세는 사람(시트) 단위라 워크북 요약이 아니라 여기서 가져온다
  */
 function toYearHeadText(
     year: number,
@@ -91,12 +99,19 @@ function toYearHeadText(
     isa: IsaLimitStatus,
     firstSellYm: string | null,
     depletedYm: string | null,
+    sheetYear: YearlySummary | undefined,
 ): string {
     const age = toAgeInYear(birthYm, year)
     const marks = [
         age !== null ? `${age}세` : '',
         // 종합과세 연도만 표기 — 기준 미만인 해는 원천징수로 끝나 5월에 낼 돈이 없다 (1년에 한 번 내는 돈이다)
-        summary?.taxed === true ? `5월 종소세 ${formatKrw(summary.comprehensiveTax.totalDue)}원` : '',
+        //    연동 상대 파일(JEPQ · QQQ) 몫이 섞인 해는 합산 기준이라는 것을 함께 적는다
+        summary?.taxed === true
+            ? `5월 종소세 ${formatKrw(summary.comprehensiveTax.totalDue)}원` +
+              (summary.linkedIncomes.some((linked) => linked.financialIncome > 0)
+                  ? `(${summary.linkedIncomes.map((linked) => linked.assetLabel).join('·')} 합산)`
+                  : '')
+            : '',
         // 건보료는 전년도 소득으로 정해져 이 해에 매달 나간다 — 그래서 한 해 전 요약에서 가져온다
         prevSummary?.healthInsurance.applies === true
             ? `건보료 월 ${formatKrw(prevSummary.healthInsurance.monthlyPremium)}원(${year - 1}년 소득 기준)`
@@ -106,6 +121,11 @@ function toYearHeadText(
         // 인출 이정표 — 원금을 헐기 시작한 해와 계좌가 바닥난 해에만 붙는다
         firstSellYm !== null && firstSellYm.slice(0, 4) === String(year) ? `${firstSellYm} 원금 헐기 시작` : '',
         depletedYm !== null && depletedYm.slice(0, 4) === String(year) ? `${depletedYm} 계좌 고갈` : '',
+        // 일시 매도 — 꺼낸 해에 금액을, 매매차익이 공제를 넘은 해에는 이듬해 5월 양도세 추정액을 붙인다
+        sheetYear !== undefined && sheetYear.sellPaid > 0 ? `일시 매도 ${formatKrw(sheetYear.sellPaid)}원` : '',
+        sheetYear?.capitalGainsTax.applies === true
+            ? `5월 양도세 ${formatKrw(sheetYear.capitalGainsTax.totalDue)}원`
+            : '',
     ].filter((mark) => mark !== '')
 
     return marks.length > 0 ? `${year} (${marks.join(', ')})` : String(year)
@@ -156,6 +176,7 @@ function buildSheetData(
                     result.isaLimits,
                     result.firstSellYm,
                     result.depletedYm,
+                    result.byYear[year],
                 ),
                 fontWeight: 'bold',
                 fontSize: 12,
@@ -259,11 +280,13 @@ function buildSheetData(
  * @param workbook 내보낼 워크북 (대상 기간과 시트 목록을 함께 들고 있다)
  * @param constants 전 탭 공통 고정 상수
  * @param asset 내보내는 종목 탭 — 시트 안 표기(이관 문구)에 종목명을 넣는 데 쓴다
+ * @param linkedIncomes 세금 연동 상대 파일 소득 — 일반 계좌 종목끼리 종소세·건보료 문턱을 합산한다
  */
 export function buildWorkbookSheets(
     workbook: Workbook,
     constants: SimulationConstants,
     asset: CalcAsset,
+    linkedIncomes: LinkedIncome[] = [],
 ): WorkbookSheet[] {
     const meta = CALC_ASSET_META[asset]
     // 1) 컬럼 폭 — 0열(항목명)만 넓게, 나머지 12개월 열은 동일 폭
@@ -283,6 +306,7 @@ export function buildWorkbookSheets(
         },
         workbook.startYear,
         workbook.endYear,
+        linkedIncomes,
     )
 
     // 4) 시트별 결과로 워크시트 1장씩 구성 (시트명 중복 방지를 위해 사용된 이름을 누적 추적)
@@ -297,6 +321,7 @@ export function buildWorkbookSheets(
                 hasGrowth: hasGrowthPlan(tab.events),
                 isIsa: constants.accountType === AccountType.ISA,
                 hasWithdrawSchedule: hasWithdrawSchedule(tab.events),
+                hasSellSchedule: hasSellSchedule(tab.events),
             }),
             // 4-2) 종소세 추정은 파일 합산 기준이라 모든 시트가 같은 연간 요약을 공유한다
             //      (ISA 계좌에서는 판정 자체가 없어 이 요약이 전부 '해당 없음'으로 채워져 온다)

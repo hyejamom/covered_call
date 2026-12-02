@@ -1,4 +1,4 @@
-import { LIVING_CATEGORY, monthDiff, toYmOfDate } from '../constants/ledgerConstants'
+import { ALLOWANCE_COST_NAME, LIVING_CATEGORY, monthDiff, toYmOfDate } from '../constants/ledgerConstants'
 import {
     FixedCostType,
     LedgerKind,
@@ -66,12 +66,25 @@ export function toChargeOfMonth(cost: FixedCost, ym: string): FixedCostCharge | 
     if (cost.type === FixedCostType.RECURRING) {
         // 빈 값(옛 저장본에는 필드 자체가 없다)은 '무기한'으로 읽는다
         if (cost.endYm && ym > cost.endYm) return null
-        return { cost, amount: cost.amount, round: 0 }
+        return { cost, amount: cost.amount, round: 0, deducted: 0 }
     }
 
     // 3) 할부 — 개월 수를 넘어서면 청구 종료
     if (round > cost.months) return null
-    return { cost, amount: toInstallmentAmount(cost.amount, cost.months, round), round }
+    return { cost, amount: toInstallmentAmount(cost.amount, cost.months, round), round, deducted: 0 }
+}
+
+/** 엄마 용돈 고정비인지 — 대납 차감 대상 판정 */
+export function isAllowanceCost(cost: FixedCost): boolean {
+    return cost.type === FixedCostType.RECURRING && cost.name.trim() === ALLOWANCE_COST_NAME
+}
+
+/**
+ * 그 달 대납이 엄마생활비 차감으로 처리되는지 — 그 달 청구되는 엄마생활비가 있으면 true
+ * @param charges 그 달에 청구되는 고정비 목록 (toChargesOfMonth 결과)
+ */
+export function isErrandAbsorbed(charges: FixedCostCharge[]): boolean {
+    return charges.some((charge) => isAllowanceCost(charge.cost))
 }
 
 /**
@@ -93,13 +106,24 @@ export function isFixedCostEnded(cost: FixedCost, ym: string): boolean {
 
 /**
  * 특정 달에 청구되는 고정비 전체 — 할부를 앞에, 진짜 고정비를 뒤에 둔다
+ * 그 달 대납(엄마 심부름)이 있으면 엄마생활비를 대납 합계만큼 깎는다 (0원 아래로는 내려가지 않는다).
  * @param costs 등록된 고정비 전체
  * @param ym 조회할 달 'YYYY-MM'
+ * @param errands 등록된 대납 전체 — 엄마생활비 차감용
  */
-export function toChargesOfMonth(costs: FixedCost[], ym: string): FixedCostCharge[] {
+export function toChargesOfMonth(costs: FixedCost[], ym: string, errands: CardErrand[] = []): FixedCostCharge[] {
+    // 1) 그 달 대납 합계 — 엄마생활비에서 깎을 몫. 같은 이름이 여럿 걸려도 한 번만 깎는다
+    let remaining = toErrandTotalOfMonth(errands, ym)
+
     return costs
         .map((cost) => toChargeOfMonth(cost, ym))
         .filter((charge): charge is FixedCostCharge => charge !== null)
+        .map((charge) => {
+            if (remaining <= 0 || !isAllowanceCost(charge.cost)) return charge
+            const deducted = Math.min(charge.amount, remaining)
+            remaining -= deducted
+            return { ...charge, amount: charge.amount - deducted, deducted }
+        })
         .sort((a, b) => {
             // 1) 할부 먼저 — 이번 달에 끝나는 건이 눈에 띄어야 한다
             if (a.cost.type !== b.cost.type) return a.cost.type === FixedCostType.INSTALLMENT ? -1 : 1
@@ -153,6 +177,9 @@ export function toCardStatements(
     errands: CardErrand[],
     ym: string,
 ): CardMonthlyStatement[] {
+    // 0) 엄마생활비가 대납만큼 깎인 달이면 카드 쪽에서는 대납을 빼지 않는다
+    const errandAbsorbed = isErrandAbsorbed(charges)
+
     return cards.map((card) => {
         // 1) 이 카드에 걸린 그 달 청구분을 형태별로 합산
         const ofCard = charges.filter((charge) => charge.cost.cardId === card.id)
@@ -182,7 +209,8 @@ export function toCardStatements(
             autoCharged,
             errands: ofCardErrands,
             errand,
-            actual: total === null ? null : total - autoCharged - errand,
+            errandAbsorbed,
+            actual: total === null ? null : total - autoCharged - (errandAbsorbed ? 0 : errand),
         }
     })
 }
@@ -201,6 +229,9 @@ export function toCardUsedOfMonth(
     errands: CardErrand[],
     ym: string,
 ): number {
+    // 0) 엄마생활비가 대납만큼 깎인 달이면 카드 쪽에서는 대납을 빼지 않는다
+    const errandAbsorbed = isErrandAbsorbed(charges)
+
     return statements
         .filter((statement) => statement.ym === ym)
         .reduce((sum, statement) => {
@@ -210,7 +241,10 @@ export function toCardUsedOfMonth(
                 .reduce((acc, charge) => acc + charge.amount, 0)
 
             // 2) 이 카드에 적어 둔 그 달 대납 — 엄마 용돈에서 빠지는 몫이라 내 지출이 아니다
-            const errand = toErrandsOfCard(errands, statement.cardId, ym).reduce((acc, item) => acc + item.amount, 0)
+            //    단, 엄마생활비가 이미 그만큼 깎인 달은 카드 사용액에 그대로 남긴다
+            const errand = errandAbsorbed
+                ? 0
+                : toErrandsOfCard(errands, statement.cardId, ym).reduce((acc, item) => acc + item.amount, 0)
 
             // 3) 총액을 잘못 적어 음수가 나오면 합계를 끌어내리지 않도록 0으로 막는다
             return sum + Math.max(0, statement.total - autoCharged - errand)
@@ -246,17 +280,18 @@ export function toMonthReport(data: LedgerData, ym: string): LedgerMonthReport {
     const entries = data.entries.filter((entry) => toYmOfDate(entry.date) === ym).sort(compareEntries)
 
     // 2) 자동으로 잡히는 분 — 그 달 고정비·할부 / 고정 수입
-    const charges = toChargesOfMonth(data.fixedCosts, ym)
+    //    옛 저장본에는 errands 자체가 없을 수 있어 빈 배열로 받아 준다
+    const errands = data.errands ?? []
+    const charges = toChargesOfMonth(data.fixedCosts, ym, errands)
     const incomes = toIncomesOfMonth(data.fixedIncomes, ym)
     const fixedTotal = charges.reduce((sum, charge) => sum + charge.amount, 0)
     const fixedIncomeTotal = incomes.reduce((sum, income) => sum + income.amount, 0)
 
-    // 3) 카드 — 카드별 정산과 그 달 카드 사용액 합계 (대납은 양쪽 모두에서 걷어낸다)
-    //    옛 저장본에는 errands 자체가 없을 수 있어 빈 배열로 받아 준다
-    const errands = data.errands ?? []
+    // 3) 카드 — 카드별 정산과 그 달 카드 사용액 합계
+    //    대납은 엄마생활비가 있는 달이면 용돈에서, 없는 달이면 카드 사용액에서 걷어낸다
     const cardStatements = toCardStatements(data.cards, charges, data.statements, errands, ym)
     const cardUsed = toCardUsedOfMonth(charges, data.statements, errands, ym)
-    const errandTotal = toErrandTotalOfMonth(errands, ym)
+    const errandTotal = isErrandAbsorbed(charges) ? 0 : toErrandTotalOfMonth(errands, ym)
 
     // 4) 월 요약 — 직접 입력분을 수입/지출로 가른 뒤 생활비·총지출·저축 가능액을 세운다
     const summary: LedgerMonthSummary = entries.reduce<LedgerMonthSummary>(

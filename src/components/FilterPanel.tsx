@@ -4,6 +4,7 @@ import {
     type InvestEvent,
     InvestTarget,
     type IsaLimitStatus,
+    type RecoveryResult,
     type SimulationConstants,
     toInvestTargetLabel,
 } from '../types/simulation'
@@ -57,6 +58,8 @@ const EVENT_TYPE_OPTIONS: EventType[] = [
     EventType.CHANGE,
     EventType.RECURRING_STOP,
     EventType.WITHDRAW,
+    EventType.SELL,
+    EventType.RECOVER,
 ]
 
 /**
@@ -111,6 +114,8 @@ interface EventRowProps {
     allEvents: InvestEvent[]
     /** 선택 가능한 연도 목록 — 파일의 대상 기간 */
     years: number[]
+    /** 시트의 주식 회수 결과 — 회수 행의 안내 문구에 "그 주식이 번 배당"을 찍는 데 쓴다 */
+    recoveries: RecoveryResult[]
     onChange: (id: string, patch: Partial<InvestEvent>) => void
     onRemove: (id: string) => void
 }
@@ -122,6 +127,12 @@ function EventRow(props: EventRowProps) {
     // const isInitial = props.event.type === EventType.INITIAL
     const isStop = props.event.type === EventType.RECURRING_STOP
     const isWithdraw = props.event.type === EventType.WITHDRAW
+    const isSell = props.event.type === EventType.SELL
+    const isRecover = props.event.type === EventType.RECOVER
+    // 1-1) 회수 행의 계산 결과 — 같은 달 회수가 여러 건이면 합쳐진 한 건으로 나온다
+    const recovery = isRecover ? props.recoveries.find((item) => item.eventId === props.event.id) : undefined
+    // 1-2) 회수 매수 기간을 골랐는지 — 안 골랐으면 보유주 전체에서 평균으로 판다
+    const hasLotRange = isRecover && (props.event.lotStartYm !== '' || props.event.lotEndYm !== '')
     const isRecurringGrowth = props.event.type === EventType.RECURRING_GROWTH
     // 확정수익 통에 들어가는 행 — 정기 적립이든 일회성 투입이든 연 수익률을 직접 정할 수 있다
     const isGrowthOne = isGrowthOneShot(props.event)
@@ -177,6 +188,8 @@ function EventRow(props: EventRowProps) {
             endYm: keepsEndYm ? props.event.endYm : '',
             amount: nextAmount,
             includesRecurring: nextType === EventType.INITIAL ? props.event.includesRecurring : false,
+            // 5) 전량 매도는 일시 매도 전용 옵션 — 다른 타입으로 바뀌면 끈다
+            sellAll: nextType === EventType.SELL || nextType === EventType.RECOVER ? props.event.sellAll : false,
         })
     }
 
@@ -223,6 +236,11 @@ function EventRow(props: EventRowProps) {
         props.onChange(props.event.id, {
             dividendYieldPercent: Number(value) || 0,
         })
+    }
+
+    /** 전량 매도 토글 — @param checked 체크 상태 */
+    const handleSellAllChange = (checked: boolean) => {
+        props.onChange(props.event.id, { sellAll: checked })
     }
 
     /** 정기분 포함 여부 토글 — @param checked 체크 상태 */
@@ -286,6 +304,8 @@ function EventRow(props: EventRowProps) {
                     step={10000}
                     min={0}
                     max={isStop ? stopCapacity : undefined}
+                    // 전량 매도·기간 전량 회수면 금액은 계좌(또는 기간 보유분)로 정해지므로 입력을 잠근다
+                    disabled={(isSell || isRecover) && props.event.sellAll}
                     value={props.event.amount}
                     onChange={(e) => handleAmountChange(e.target.value)}
                 />
@@ -325,7 +345,36 @@ function EventRow(props: EventRowProps) {
             )}
 
             {/* 6) 안내 문구 — 타입별로 읽어야 할 정보가 달라 분기한다 */}
-            {isWithdraw ? (
+            {isRecover ? (
+                // 옵션 칸은 좁아서 한 줄 요약만 두고, 매수기간·결과는 아래 전체 너비 줄(9)로 내린다
+                <span className={'event_hint event_hint_sell'}>
+                    <label className={'event_sell_all'}>
+                        <input
+                            type={'checkbox'}
+                            checked={props.event.sellAll}
+                            onChange={(e) => handleSellAllChange(e.target.checked)}
+                        />
+                        <span>기간 전량</span>
+                    </label>
+                    {props.event.sellAll ? '매수기간 주식 전부 ↓' : `${formatKrw(props.event.amount)}원 회수 ↓`}
+                </span>
+            ) : isSell ? (
+                <span className={'event_hint event_hint_sell'}>
+                    <label className={'event_sell_all'}>
+                        <input
+                            type={'checkbox'}
+                            checked={props.event.sellAll}
+                            onChange={(e) => handleSellAllChange(e.target.checked)}
+                        />
+                        <span>전량 매도(계좌 정리)</span>
+                    </label>
+                    {props.event.sellAll
+                        ? '그 달 주식·예수금·배당현금을 전부 꺼냄'
+                        : `${formatKrw(props.event.amount)}원을 한 번에 꺼냄`}
+                    <br />
+                    {'예수금 → 배당현금 → 주식 매도 순'}
+                </span>
+            ) : isWithdraw ? (
                 <span className={'event_hint event_hint_withdraw'}>
                     {`매달 ${formatKrw(props.event.amount)}원 꺼내 씀`}
                     <br />
@@ -385,6 +434,72 @@ function EventRow(props: EventRowProps) {
             <button className={'event_remove'} type={'button'} onClick={handleRemove}>
                 ✕
             </button>
+
+            {/* 9) 주식 회수 상세 — 행 아래 전체 너비 줄. 왼쪽 매수기간 선택, 오른쪽 결과 숫자 */}
+            {isRecover && (
+                <div className={'event_recover_panel'}>
+                    <div className={'event_recover_range'}>
+                        <span className={'event_recover_key'}>매수기간</span>
+                        <YearMonthPicker
+                            value={props.event.lotStartYm}
+                            emptyLabel={'처음'}
+                            onChange={(value) => props.onChange(props.event.id, { lotStartYm: value })}
+                        />
+                        <span>~</span>
+                        <YearMonthPicker
+                            value={props.event.lotEndYm}
+                            emptyLabel={'회수 시점'}
+                            onChange={(value) => props.onChange(props.event.id, { lotEndYm: value })}
+                        />
+                    </div>
+
+                    {recovery === undefined ? (
+                        <span className={'event_recover_note'}>시작 연월을 정하면 결과가 나옵니다</span>
+                    ) : recovery.sharesSold <= 0 ? (
+                        <b className={'event_hint_warn'}>{hasLotRange ? '이 기간에 산 주식 없음' : '보유 주식 없음'}</b>
+                    ) : (
+                        <div className={'event_recover_stats'}>
+                            <span className={'event_recover_stat'}>
+                                <span className={'event_recover_key'}>매도</span>
+                                <span>{`${formatKrw(recovery.proceeds)}원 (${formatKrw(recovery.sharesSold)}주)`}</span>
+                            </span>
+                            <span className={'event_recover_stat'}>
+                                <span className={'event_recover_key'}>넣은 원금</span>
+                                <span>{formatKrw(recovery.principal)}원</span>
+                            </span>
+                            <span
+                                className={'event_recover_stat'}
+                                title={
+                                    (recovery.dividendInside > 0
+                                        ? `매도대금에 들어 있는 재투자 배당 ${formatKrw(recovery.dividendInside)}원`
+                                        : '') +
+                                    (recovery.dividendKept > 0
+                                        ? `\n다른 주식으로 재투자되어 계좌에 남은 배당 ${formatKrw(recovery.dividendKept)}원`
+                                        : '')
+                                }
+                            >
+                                <span className={'event_recover_key'}>받은 배당</span>
+                                <span>{formatKrw(recovery.dividendEarned)}원</span>
+                            </span>
+                            <span className={'event_recover_stat event_recover_stat_main'}>
+                                <span className={'event_recover_key'}>순수익</span>
+                                <b>{`${recovery.totalGain >= 0 ? '+' : ''}${formatKrw(recovery.totalGain)}원`}</b>
+                            </span>
+                            {recovery.dividendKept > 0 && (
+                                <span className={'event_recover_note'}>
+                                    {`+ 계좌에 남은 재투자 배당 ${formatKrw(recovery.dividendKept)}원`}
+                                </span>
+                            )}
+                            {/* 기간 보유분이 모자라 적은 금액을 다 못 꺼낸 경우 */}
+                            {!recovery.sellAll && recovery.proceeds < recovery.requestedAmount && (
+                                <b className={'event_hint_warn'}>
+                                    {`이 기간 주식이 ${formatKrw(recovery.proceeds)}원어치뿐 (${formatKrw(recovery.requestedAmount)}원 중)`}
+                                </b>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
         </div>
     )
 }
@@ -405,6 +520,20 @@ interface FilterPanelProps {
     firstSellYm: string | null
     /** 이 시트에 월 정액 인출 계획이 있는지 — 없으면 고갈 표기 자체를 숨긴다 */
     hasWithdrawSchedule: boolean
+    /** 이 시트에 일시 매도 계획이 있는지 — 없으면 매도 합계 표기를 숨긴다 */
+    hasSellSchedule: boolean
+    /** 대상 기간 동안 일시 매도로 꺼낸 금액 합계 (원) */
+    sellPaidTotal: number
+    /** 대상 기간 동안의 양도소득세 추정 합계 (원) — ISA 는 0 */
+    capitalGainsTaxTotal: number
+    /** 선택된 시트의 주식 회수 결과 — 시점 순 */
+    recoveries: RecoveryResult[]
+    /** 매도 인출액으로 판 주식이 그동안 받은 배당 합계 (원) */
+    sellDividendTotal: number
+    /** 그중 재투자되어 매도 인출액에 이미 들어 있는 배당 합계 (원) */
+    sellDividendReinvestedTotal: number
+    /** 매도 인출액 중 납입 원금 몫 합계 (원) */
+    sellPrincipalTotal: number
     /**
      * 확정수익 통에만 돈이 쌓이고 주력 종목은 한 주도 못 산 시트인지.
      * 확정수익 이벤트에 종료(이관) 연월이 없으면 통이 비워지지 않아 매수·배당·잔액이 전부 0 으로 찍힌다.
@@ -657,6 +786,120 @@ function FilterPanel(props: FilterPanelProps) {
                     </>
                 )}
 
+                {/* 2-1-2-1) 일시 매도 계획이 있으면 "결국 얼마를 꺼냈고 세금은 얼마인가"를 세운다 */}
+                {props.hasSellSchedule && (
+                    <div
+                        className={'sim_row'}
+                        title={
+                            isIsa
+                                ? 'ISA 계좌 안에서 판 주식은 따로 낼 양도세가 없습니다.' +
+                                  ' (중도인출 한도·만기 정산은 이 계산에 반영하지 않습니다)'
+                                : '판 주식의 평균단가 기준 매매차익에서 사람(시트)마다 연 ' +
+                                  `${formatKrw(props.constants.capitalGainsDeductionKrw)}원을 공제하고` +
+                                  ` ${props.constants.capitalGainsRatePercent}% 를 곱한 값입니다. 이듬해 5월에 냅니다.` +
+                                  ' 월 정액 인출로 판 주식도 포함됩니다.'
+                        }
+                    >
+                        <span className={'sim_row_label'}>일시 매도 합계</span>
+                        <div className={'sim_row_body'}>
+                            <strong className={'sim_row_value'}>{formatKrw(props.sellPaidTotal)}원</strong>
+                            <span className={'sim_row_hint'}>
+                                {isIsa ? '양도세 없음 (ISA)' : `양도세 추정 ${formatKrw(props.capitalGainsTaxTotal)}원`}
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                {/* 2-1-2-1-1) 매도 인출액을 "넣어 둔 원금"으로 보고, 그 원금이 그동안 벌어 준 배당 */}
+                {props.hasSellSchedule && props.sellPrincipalTotal > 0 && (
+                    <>
+                        <div
+                            className={'sim_row'}
+                            title={
+                                '매도 인출액(일시 매도 · 주식 회수) 중 내 주머니에서 넣은 돈만 센 값입니다.' +
+                                ' 재투자한 배당으로 산 주식 몫은 원금이 아니므로 빠집니다.'
+                            }
+                        >
+                            <span className={'sim_row_label'}>매도분 넣은 원금</span>
+                            <div className={'sim_row_body'}>
+                                <strong className={'sim_row_value'}>{formatKrw(props.sellPrincipalTotal)}원</strong>
+                            </div>
+                        </div>
+                        <div
+                            className={'sim_row'}
+                            title={
+                                '그 원금으로 산 주식들이 보유 기간 동안 받은 세후 배당입니다' +
+                                ' (평균단가와 같은 방식 — 보유주 전체에 고르게 쌓인 배당을 판 비율만큼).' +
+                                ' 재투자한 배당은 이미 주식이 되어 매도 인출액 안에 들어 있으므로 회수 총액에 다시 더하지 않습니다.'
+                            }
+                        >
+                            <span className={'sim_row_label'}>매도분 받은 배당</span>
+                            <div className={'sim_row_body'}>
+                                <strong className={'sim_row_value'}>{formatKrw(props.sellDividendTotal)}원</strong>
+                                <span className={'sim_row_hint'}>
+                                    {`원금 대비 ${((props.sellDividendTotal / props.sellPrincipalTotal) * 100).toFixed(1)}%` +
+                                        (props.sellDividendReinvestedTotal > 0
+                                            ? ` · 그중 재투자 ${formatKrw(props.sellDividendReinvestedTotal)}원 (재투자로 산 주식은 매도대금 또는 계좌 잔액에 들어 있음)`
+                                            : '')}
+                                </span>
+                            </div>
+                        </div>
+                        <div className={'sim_row'}>
+                            <span className={'sim_row_label'}>회수 총액</span>
+                            <div className={'sim_row_body'}>
+                                <strong className={'sim_row_value'}>
+                                    {formatKrw(
+                                        props.sellPaidTotal + props.sellDividendTotal - props.sellDividendReinvestedTotal,
+                                    )}
+                                    원
+                                </strong>
+                                <span className={'sim_row_hint'}>
+                                    {`순수익 ${formatKrw(props.sellPaidTotal + props.sellDividendTotal - props.sellDividendReinvestedTotal - props.sellPrincipalTotal)}원 (원금 제외)`}
+                                </span>
+                            </div>
+                        </div>
+                    </>
+                )}
+
+                {/* 2-1-2-2) 주식 회수 — "N주 팔면 그동안 번 배당까지 합쳐 얼마가 돌아왔나"를 회수 건마다 한 줄씩 */}
+                {props.recoveries
+                    .filter((recovery) => recovery.sharesSold > 0)
+                    .map((recovery) => (
+                        <div
+                            key={recovery.eventId}
+                            className={'sim_row'}
+                            title={
+                                `${formatYmLabel(recovery.ym)}에 ${formatKrw(recovery.sharesSold)}주를 1주 ${formatKrw(recovery.sharePriceKrw)}원에 팔았습니다.` +
+                                ` 그 주식들이 보유 기간 동안 받은 배당(세후)은 보유주 전체에 고르게 쌓인 배당 누계를 판 비율만큼 떼어 낸 값입니다(평균단가와 같은 방식).` +
+                                ` 원금은 내 주머니에서 넣은 돈만 센 값이고, 재투자한 배당은 이미 매도대금 안에 들어 있어 회수 총액에 다시 더하지 않습니다.` +
+                                (isIsa ? '' : ' 매매차익에 대한 양도세는 위 "일시 매도 합계"의 추정에 포함됩니다.')
+                            }
+                        >
+                            <span className={'sim_row_label'}>
+                                {`회수 ${formatYmLabel(recovery.ym)}`}
+                                {(recovery.lotStartYm !== '' || recovery.lotEndYm !== '') && (
+                                    <>
+                                        <br />
+                                        <small>
+                                            {`매수 ${recovery.lotStartYm === '' ? '처음' : formatYmLabel(recovery.lotStartYm)}` +
+                                                ` ~ ${recovery.lotEndYm === '' ? '회수 시점' : formatYmLabel(recovery.lotEndYm)}`}
+                                        </small>
+                                    </>
+                                )}
+                            </span>
+                            <div className={'sim_row_body'}>
+                                <strong className={'sim_row_value'}>{formatKrw(recovery.totalReturned)}원</strong>
+                                <span className={'sim_row_hint'}>
+                                    {`${formatKrw(recovery.sharesSold)}주 · 원금 ${formatKrw(recovery.principal)}원 · 받은 배당 ${formatKrw(recovery.dividendEarned)}원` +
+                                        ` · 순수익 ${recovery.totalGain >= 0 ? '+' : ''}${formatKrw(recovery.totalGain)}원` +
+                                        (recovery.dividendKept > 0
+                                            ? ` (+ 다른 주식으로 재투자되어 계좌에 남은 배당 ${formatKrw(recovery.dividendKept)}원)`
+                                            : '')}
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+
                 {/* 2-1-3) 실행 불가 경고 — "세금"이 아니라 "이 계획이 성립하는가"를 가르는 항목 */}
                 {props.growthNeverTransferred && (
                     <div className={'sim_row sim_row_warn'}>
@@ -835,6 +1078,7 @@ function FilterPanel(props: FilterPanelProps) {
                         supportsGrowth={supportsGrowth}
                         allEvents={props.events}
                         years={props.years}
+                        recoveries={props.recoveries}
                         onChange={props.onEventChange}
                         onRemove={props.onEventRemove}
                     />

@@ -137,6 +137,7 @@ function LedgerCardPanel(props: LedgerCardPanelProps) {
                                     cardId={statement.card.id}
                                     errands={statement.errands}
                                     errand={statement.errand}
+                                    absorbed={statement.errandAbsorbed}
                                     onAddErrand={props.onAddErrand}
                                     onRemoveErrand={props.onRemoveErrand}
                                 />
@@ -191,6 +192,8 @@ interface LedgerCardErrandBoxProps {
     errands: CardErrand[]
     /** 그 달 이 카드의 대납 합계 */
     errand: number
+    /** 엄마생활비에서 차감된 달인지 — true 면 카드 사용액에서는 빼지 않는다 */
+    absorbed: boolean
     /** 대납 추가 — @param cardId 대상 카드, @param memo 내용, @param amount 금액 */
     onAddErrand: (cardId: string, memo: string, amount: number) => void
     /** 대납 삭제 — @param errandId 대상 대납 */
@@ -238,17 +241,24 @@ function LedgerCardErrandBox(props: LedgerCardErrandBoxProps) {
             {/* 1) 합계 줄 — 다른 차감 항목(할부·고정비)과 같은 모양으로 맞춘다 */}
             <div className={'ledger_card_row'}>
                 <span className={'ledger_card_row_label'}>
-                    − {ERRAND_LABEL}
+                    {props.absorbed ? '' : '− '}
+                    {ERRAND_LABEL}
                     <button
                         type={'button'}
                         className={'ledger_errand_toggle'}
                         onClick={handleToggle}
-                        title={'엄마 심부름으로 산 물건 — 카드값에는 있지만 엄마 용돈에서 빠지는 금액입니다'}
+                        title={
+                            props.absorbed
+                                ? '엄마 심부름으로 산 물건 — 이 달은 엄마생활비에서 그만큼 깎으므로 카드 사용액에는 그대로 남습니다'
+                                : '엄마 심부름으로 산 물건 — 카드값에는 있지만 엄마 용돈에서 빠지는 금액입니다'
+                        }
                     >
                         {open ? '접기' : '＋ 추가'}
                     </button>
                 </span>
-                <span className={'ledger_card_row_value'}>{formatKrw(props.errand)}원</span>
+                <span className={'ledger_card_row_value'}>
+                    {formatKrw(props.errand)}원{props.absorbed && props.errand > 0 ? ' (엄마생활비 차감)' : ''}
+                </span>
             </div>
 
             {/* 2) 건별 목록 + 입력 폼 — 적어 둔 건이 있거나 추가를 누른 동안만 펼친다 */}

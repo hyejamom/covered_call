@@ -3,20 +3,23 @@ import {
     EventType,
     type InvestEvent,
     InvestTarget,
+    type LinkedIncome,
     type MonthlyResult,
+    type RecoveryResult,
     type SimulationConstants,
     type SimulationResult,
     type WorkbookSimulationResult,
     type WorkbookTabInput,
     type WorkbookYearSummary,
 } from '../types/simulation'
+import { estimateCapitalGainsTax } from './capitalGainsTaxEngine'
 import { estimateHealthInsurance } from './healthInsuranceEngine'
 import { estimateComprehensiveTax } from './incomeTaxEngine'
 import { NO_ISA_LIMIT_STATUS, evaluateIsaLimits } from './isaLimitEngine'
 
 // ══════════ 계산 규칙 요약 ══════════
 //
-// 이 엔진은 종목 2개(ISA·TIGER 나스닥100커버드콜 / 일반계좌·JEPQ)를 같은 로직으로 굴린다.
+// 이 엔진은 종목 3개(ISA·TIGER 나스닥100커버드콜 / 일반계좌·JEPQ / 일반계좌·QQQ)를 같은 로직으로 굴린다.
 // 종목마다 달라지는 값은 전부 SimulationConstants 로 들어오므로, 아래 규칙에 종목 이름을 박지 않는다.
 // 갈리는 것은 딱 하나 — 계좌 유형(accountType)이다.
 //   · 일반 계좌 : 배당 지급 시점 원천징수 15% + 연 합산 종합과세 + 건보료
@@ -37,6 +40,7 @@ import { NO_ISA_LIMIT_STATUS, evaluateIsaLimits } from './isaLimitEngine'
 //                   ISA 계좌는 이 단계가 통째로 없다(원천징수율 0). 국내 ETF 라 미국이 뗄 것도 없고 계좌 안에서 과세되지도 않아
 //                   지급액 전액이 그대로 손에 들어오고, 재투자 구간이면 그 전액이 그대로 재매수에 쓰인다.
 // [종합과세]        일반 계좌 전용. 판정 단위는 워크북(엑셀 파일) 전체이고, 그 안 모든 시트의 "연간 세전 배당 합계"가
+//                   (일반 계좌 종목이 여럿이면 짝 파일의 배당까지 더한 값 — runWorkbookSimulation 의 linkedIncomes)
 //                   2,000만원 이상인 해는 이듬해 5월 종합소득세 신고 대상이 된다 (세액은 그 합계 × 15% 로 보수적으로 잡는다).
 //                   1년에 한 번 몰아서 내는 돈이라 연도 헤더에 배지 하나로 표기한다.
 //                   이때 낼 돈은 위 원천징수와 별개로 추정만 하고 현금흐름에서 빼지 않는다 —
@@ -63,6 +67,12 @@ import { NO_ISA_LIMIT_STATUS, evaluateIsaLimits } from './isaLimitEngine'
 //                   확정수익 통은 시트당 하나뿐이라 "QQQ 로 굴리다 통째로 이관" 과 "QQQ 만 계속 적립" 이 모두 표현된다.
 // [이관 시점]      확정수익 통을 비우는 시점은 확정수익 쪽 이벤트(정기매수(확정수익) / 확정수익 대상 일시금·단발성) 중
 //                   어느 하나의 종료 연월이 걸린 달이다. 전부 비워 두면 이관 없이 계속 적립만 한다.
+// [일시 매도]       특정 달에 지정 금액(또는 전량)을 한 번에 꺼낸다. 재원 순서는 월 정액 인출과 같다
+//                   (예수금 → 배당현금 → 주식 매도). 같은 달에 둘 다 걸리면 월 정액 인출을 먼저 채운다.
+//                   확정수익 통은 건드리지 않는다 — 이관되어 주력 종목이 된 뒤에야 팔 수 있다.
+// [양도소득세]      일반 계좌 전용. 주식을 팔 때마다(월 정액 인출 매도 포함) 평균단가 기준 매매차익을 쌓고,
+//                   시트(사람)마다 연 250만원 공제 후 22% 를 이듬해 5월 납부 추정액으로 잡는다.
+//                   종소세처럼 계좌 밖에서 내는 돈이라 현금흐름에서 빼지 않는다. ISA 는 세율 0 이라 항상 0 원이다.
 // [절사]            배당금(원)·세액(원)·확정수익(원) 모두 원 단위 절사(Math.floor)
 
 // ┣━━━━━━━━━━━━━━━━ 내부 유틸 ━━━━━━━━━━━━━━━━━┫
@@ -302,6 +312,38 @@ export function hasWithdrawSchedule(events: InvestEvent[]): boolean {
     return events.some((event) => event.type === EventType.WITHDRAW && event.amount > 0)
 }
 
+/** 특정 달의 일시 매도 요청 — 금액 합계와, 그중 하나라도 전량 매도인지 */
+interface SellRequest {
+    /** 꺼낼 금액 합계 (원) — 전량 매도면 의미가 없다 */
+    amount: number
+    /** 전량 매도(계좌 정리)인지 */
+    sellAll: boolean
+}
+
+/**
+ * 특정 달의 일시 매도 요청 — 그 달에 걸린 일시 매도 이벤트를 모두 합친다
+ * @param events 시트의 전체 이벤트 @param ym 대상 연월
+ */
+export function calcSellRequest(events: InvestEvent[], ym: string): SellRequest {
+    const sells = events.filter((event) => event.type === EventType.SELL && event.startYm === ym)
+    return {
+        amount: sells.reduce((sum, event) => sum + event.amount, 0),
+        sellAll: sells.some((event) => event.sellAll === true),
+    }
+}
+
+/**
+ * 이 시트에 일시 매도(또는 주식 회수) 계획이 있는지 — 매도 인출액·계좌 잔액 행을 붙일지 판정에 쓴다.
+ * 주식 회수의 매도대금도 "매도 인출액" 행에 함께 찍히므로 같이 본다.
+ */
+export function hasSellSchedule(events: InvestEvent[]): boolean {
+    return events.some(
+        (event) =>
+            (event.type === EventType.SELL && (event.amount > 0 || event.sellAll === true)) ||
+            (event.type === EventType.RECOVER && (event.amount > 0 || event.sellAll === true)),
+    )
+}
+
 /** 이 시트에 확정수익 자산이 하나라도 있는지 — 그리드/엑셀에 확정수익 행을 붙일지 판정에 쓴다 */
 export function hasGrowthPlan(events: InvestEvent[]): boolean {
     return events.some((event) => isGrowthSource(event))
@@ -333,7 +375,9 @@ function findStartYm(events: InvestEvent[]): string | null {
                 event.type !== EventType.REINVEST &&
                 event.type !== EventType.RECURRING_STOP &&
                 // 인출은 새 돈이 들어오는 이벤트가 아니라 있는 돈을 빼는 규칙이라 개시 시점을 만들지 않는다
-                event.type !== EventType.WITHDRAW,
+                event.type !== EventType.WITHDRAW &&
+                event.type !== EventType.SELL &&
+                event.type !== EventType.RECOVER,
         )
         .map((event) => event.startYm)
         .filter((ym) => ym !== '')
@@ -362,6 +406,39 @@ interface CarryState {
     cumulativeContribution: number
     /** 재투자하지 않고 꺼낸 배당의 누계 (원) — 쓰고 나서도 줄지 않는다 */
     cumulativeDividendTaken: number
+    /**
+     * 지금 들고 있는 주식을 "산 달"별 묶음으로 나눈 목록.
+     * 주식 회수에서 "2026-12 ~ 2029-04 에 산 주식만" 처럼 매수 기간을 골라 팔려면 묶음별 원가·원금·배당을 알아야 한다.
+     * 기간을 고르지 않은 매도(월 정액 인출 · 일시 매도 · 기간 미지정 회수)는 모든 묶음에서 같은 비율로 떼어 내므로
+     * 예전의 평균단가 방식과 결과가 같다.
+     */
+    lots: Lot[]
+    /** 이월 예수금 중 납입 원금 몫 (원) — 예수금도 원금과 재투자 배당이 섞여 있어 비율대로 나눠 든다 */
+    balancePrincipal: number
+}
+
+/** 같은 달에 산 주식 한 묶음 — 팔 때 떼어 내는 값들이 전부 이 안에 있다 */
+interface Lot {
+    /** 산 달 'YYYY-MM' */
+    ym: string
+    /** 남은 주 수 — 비율 매도 때문에 소수가 될 수 있다 (묶음 합계는 정수 보유주와 같다) */
+    shares: number
+    /** 남은 주식의 취득원가 (원) — 재투자 배당으로 산 몫 포함 */
+    cost: number
+    /** 그중 내 주머니에서 넣은 원금 몫 (원) */
+    principal: number
+    /** 이 묶음이 지금까지 받은 세후 배당 (원) — 재투자 여부와 무관하게 쌓는다 */
+    dividend: number
+    /** 그중 재투자해 주식이 된 몫 (원) — 이미 주가 안에 들어 있어 매도대금에 다시 더하면 안 된다 */
+    dividendReinvested: number
+}
+
+/**
+ * 묶음이 매수 기간 안에 드는지 — 시작·끝이 비어 있으면 그쪽은 열린 구간
+ * @param lot 검사할 묶음 @param fromYm 매수 기간 시작 @param toYm 매수 기간 끝
+ */
+function isLotInRange(lot: Lot, fromYm: string, toYm: string): boolean {
+    return (fromYm === '' || lot.ym >= fromYm) && (toYm === '' || lot.ym <= toYm)
 }
 
 /** 한 해 시뮬레이션 결과 (과세 적용 여부에 따라 두 번 돌릴 수 있으므로 분리) */
@@ -377,6 +454,18 @@ interface YearPass {
     growthTaxTotal: number
     /** 그 해 계좌 납입액 (원) = 주력 종목 투입금 + 확정수익 자산 투입금. ISA 연 납입한도 판정에 쓴다 */
     contributionTotal: number
+    /** 그 해 일시 매도로 꺼낸 금액 합계 (원) */
+    sellPaidTotal: number
+    /** 그 해 실현 매매차익 합계 (원) — 손실과 상계한 값 */
+    realizedGainTotal: number
+    /** 그 해 매도 인출액으로 판 주식이 그동안 받은 배당 합계 (원) */
+    sellDividendTotal: number
+    /** 그 해 매도 인출액으로 판 주식 중 재투자된 배당 합계 (원) */
+    sellDividendReinvestedTotal: number
+    /** 그 해 매도 인출액 중 납입 원금 몫 합계 (원) */
+    sellPrincipalTotal: number
+    /** 그 해 주식 회수 결과 — 회수가 걸린 달마다 1건 */
+    recoveries: RecoveryResult[]
     endState: CarryState
 }
 
@@ -412,6 +501,17 @@ function simulateYear(
     let cumulativeContribution = startState.cumulativeContribution
     let cumulativeDividendTaken = startState.cumulativeDividendTaken
 
+    // 매도 관련 — 취득원가는 해를 넘겨 이어지고, 일시 매도액·매매차익은 양도세가 연 단위라 해마다 0 에서 센다
+    // 묶음은 아래에서 값을 고쳐 쓰므로 이월 상태를 건드리지 않게 복사해 들고 간다
+    let lots: Lot[] = startState.lots.map((lot) => ({ ...lot }))
+    let balancePrincipal = startState.balancePrincipal
+    let sellPaidTotal = 0
+    let sellDividendTotal = 0
+    let sellDividendReinvestedTotal = 0
+    let sellPrincipalTotal = 0
+    let realizedGainTotal = 0
+    const recoveries: RecoveryResult[] = []
+
     // 확정수익 자산은 "매년 N% 오르는 주식을 소수점 매수한다"는 가정이라 값이 연 1회만 뛴다.
     // 달력 연도가 아니라 "적립을 시작한 달"부터 개월 수를 세야 구간이 중간에 시작해도 만 1년 단위가 유지된다.
     let growthBalance = startState.growthBalance
@@ -443,6 +543,18 @@ function simulateYear(
                 withdrawPaid: 0,
                 sharesSold: 0,
                 depleted: false,
+                sellRequested: 0,
+                sellPaid: 0,
+                realizedGain: 0,
+                sellDividend: 0,
+                sellDividendReinvested: 0,
+                sellDividendKept: 0,
+                sellPrincipal: 0,
+                recoverSharesRequested: 0,
+                recoverSharesSold: 0,
+                recoverProceeds: 0,
+                recoverDividend: 0,
+                recoverPrincipal: 0,
                 purchaseAmount: 0,
                 cumulativePurchase: 0,
                 shares: 0,
@@ -476,6 +588,11 @@ function simulateYear(
         const dividendGross = Math.floor(shares * monthlyDividendKrw)
         const dividendTax = Math.floor(dividendGross * (constants.withholdingRatePercent / 100))
         const dividendNet = dividendGross - dividendTax
+
+        // 2-0) 이 달 배당을 묶음별로 주 수만큼 나눠 얹는다 — 재투자분 표시는 재투자 여부가 정해진 뒤(5-0-1)에 한다
+        if (shares > 0) {
+            for (const lot of lots) lot.dividend += (dividendNet * lot.shares) / shares
+        }
 
         // 2-1) 실질가치 환산 — 물가 할인계수를 곱해 기준연도 화폐가치로 되돌린다.
         //      표시 전용 지표이므로 아래 매수/재투자 계산에는 명목 금액(dividendNet)을 그대로 쓴다.
@@ -543,6 +660,25 @@ function simulateYear(
 
         // 5) 가용 현금 = 이월 잔액 + 투입금 + 확정수익 이관분 + (재투자 시에만) 세후 배당
         let cash = balance + contribution + growthTransfer + (reinvested ? dividendNet : 0)
+        // 5-0) 가용 현금 중 납입 원금 몫 — 재투자 배당은 원금이 아니므로 빼고 센다
+        let cashPrincipal = balancePrincipal + contribution + growthTransfer
+        // 5-0-1) 재투자한 배당은 그 배당으로 산 주식의 주가 안에 녹아 있다 — 매도 때 다시 더하지 않도록 따로 센다
+        if (reinvested && shares > 0) {
+            for (const lot of lots) lot.dividendReinvested += (dividendNet * lot.shares) / shares
+        }
+        // 5-0-2) 이 달 계좌 밖으로 나간 돈 중 납입 원금 몫 누계
+        let principalOutAcc = 0
+
+        /**
+         * 가용 현금에서 x 원을 뺀다 — 원금 몫도 같은 비율로 줄이고, 빠져나간 원금 몫을 돌려준다
+         * @param x 뺄 금액 (원)
+         */
+        const takeCash = (x: number): number => {
+            const principalPart = cash > 0 ? (cashPrincipal * x) / cash : 0
+            cash -= x
+            cashPrincipal -= principalPart
+            return principalPart
+        }
 
         // 5-1) 월 정액 인출 — 목표액을 채울 때까지 아래 순서로 재원을 턴다.
         //      싼 재원(이미 현금)부터 쓰고, 원금을 헐어야 하는 주식 매도를 마지막에 둔다.
@@ -550,47 +686,273 @@ function simulateYear(
         //        ② 계좌에 쌓아 둔 배당현금
         //        ③ 보유 주식 매도 — 여기부터가 "원금을 헐어 쓰는" 구간이다
         //      셋을 다 털어도 모자라면 그 달이 계좌 고갈 시점이다.
-        const withdrawRequested = calcWithdrawAmount(events, ym)
-        let shortfall = withdrawRequested
+        //      월 정액 인출과 일시 매도가 같은 재원 순서를 쓰므로 "목표액을 받아 못 채운 금액을 돌려주는" 함수 하나로 묶는다.
         let sharesSold = 0
+        let realizedGain = 0
+        // 이 달 매도로 떼어 낸 배당·원가 누계 — 월 정액 인출 매도분과 매도 인출액(일시 매도·회수)분을 나누려고 시점별로 스냅샷을 뜬다
+        let soldDividendAcc = 0
+        let soldReinvestedAcc = 0
+        let soldInsideAcc = 0
 
-        if (shortfall > 0) {
-            // 5-1-1) ① 가용 현금에서 먼저 꺼낸다
+        /** 주식 매도 1건의 결과 */
+        interface SaleOut {
+            proceeds: number
+            /** 떼어 낸 취득원가 (재투자 배당으로 산 몫 포함) */
+            basisOut: number
+            /** 떼어 낸 취득원가 중 납입 원금 몫 */
+            principalOut: number
+            /** 판 주식이 보유 기간 동안 받은 배당 */
+            dividendOut: number
+            /** 그중 재투자해 주식이 된 배당 */
+            reinvestedOut: number
+            /**
+             * 판 주식의 취득원가 중 원금이 아닌 몫 = 재투자 배당으로 산 몫 — 이 돈은 매도대금 안에 들어 있다.
+             * reinvestedOut 에서 이 값을 뺀 나머지는 다른 주식(아직 계좌에 남은 것)을 사는 데 들어갔다.
+             */
+            insideOut: number
+        }
+
+        /**
+         * 주식 sold 주를 판다 — 대상 묶음들에서 같은 비율로 떼어 내고, 떼어 낸 원가·원금·배당을 돌려준다
+         * @param sold 팔 주 수 (대상 묶음 합계를 넘으면 그만큼으로 줄인다)
+         * @param fromYm 매수 기간 시작 (비면 처음부터) @param toYm 매수 기간 끝 (비면 지금까지)
+         *        둘 다 비면 보유주 전체 — 예전 평균단가 방식과 같은 결과다.
+         */
+        const sellShares = (sold: number, fromYm = '', toYm = ''): SaleOut => {
+            const targets = lots.filter((lot) => isLotInRange(lot, fromYm, toYm))
+            const targetShares = targets.reduce((sum, lot) => sum + lot.shares, 0)
+            const actual = Math.min(sold, Math.round(targetShares))
+            if (actual <= 0 || targetShares <= 0) {
+                return { proceeds: 0, basisOut: 0, principalOut: 0, dividendOut: 0, reinvestedOut: 0, insideOut: 0 }
+            }
+
+            // 대상 묶음마다 같은 비율만큼 떼어 낸다
+            const ratio = Math.min(1, actual / targetShares)
+            let basisRaw = 0
+            let principalOut = 0
+            let dividendRaw = 0
+            let reinvestedRaw = 0
+            for (const lot of targets) {
+                basisRaw += lot.cost * ratio
+                principalOut += lot.principal * ratio
+                dividendRaw += lot.dividend * ratio
+                reinvestedRaw += lot.dividendReinvested * ratio
+                lot.shares -= lot.shares * ratio
+                lot.cost -= lot.cost * ratio
+                lot.principal -= lot.principal * ratio
+                lot.dividend -= lot.dividend * ratio
+                lot.dividendReinvested -= lot.dividendReinvested * ratio
+            }
+            // 다 팔린 묶음은 정리한다 (부동소수 찌꺼기 포함)
+            lots = lots.filter((lot) => lot.shares > 1e-6)
+            // 누적 매수금액도 판 주식의 매수금액(취득원가)만큼 줄인다 — "지금 들고 있는 주식을 산 금액"이 되도록
+            cumulativePurchase = Math.max(0, cumulativePurchase - basisRaw)
+
+            const proceeds = actual * sharePriceKrw
+            const basisOut = Math.floor(basisRaw)
+            const dividendOut = Math.floor(dividendRaw)
+            const reinvestedOut = Math.floor(reinvestedRaw)
+            const insideOut = Math.max(0, Math.round(basisRaw - principalOut))
+            realizedGain += Math.floor(proceeds - basisOut)
+
+            shares -= actual
+            sharesSold += actual
+            soldDividendAcc += dividendOut
+            soldReinvestedAcc += reinvestedOut
+            soldInsideAcc += insideOut
+            return { proceeds, basisOut, principalOut, dividendOut, reinvestedOut, insideOut }
+        }
+
+        /**
+         * 목표액만큼 계좌에서 꺼낸다 — 못 채운 금액(0 이면 전액 충당)을 돌려준다
+         * @param target 꺼낼 금액 (원)
+         */
+        const drawFunds = (target: number): number => {
+            let shortfall = target
+            if (shortfall <= 0) return 0
+
+            // ① 가용 현금에서 먼저 꺼낸다
             const fromCash = Math.min(cash, shortfall)
-            cash -= fromCash
+            principalOutAcc += takeCash(fromCash)
             shortfall -= fromCash
 
-            // 5-1-2) ② 쌓아 둔 배당현금에서 꺼낸다
+            // ② 쌓아 둔 배당현금에서 꺼낸다
             const fromDividendCash = Math.min(dividendCashBalance, shortfall)
             dividendCashBalance -= fromDividendCash
             shortfall -= fromDividendCash
 
-            // 5-1-3) ③ 그래도 모자라면 주식을 판다 — 필요한 만큼만 올림 매도하고, 남은 잔돈은 예수금으로 되돌린다
+            // ③ 그래도 모자라면 주식을 판다 — 필요한 만큼만 올림 매도하고, 남은 잔돈은 예수금으로 되돌린다
             if (shortfall > 0 && shares > 0 && sharePriceKrw > 0) {
-                sharesSold = Math.min(shares, Math.ceil(shortfall / sharePriceKrw))
-                const proceeds = sharesSold * sharePriceKrw
-                shares -= sharesSold
+                // ③-1) 평균단가 기준 취득원가를 판 비율만큼 떼어 내고, 매도대금과의 차이를 매매차익으로 쌓는다
+                const sold = Math.min(shares, Math.ceil(shortfall / sharePriceKrw - 1e-9))
+                const { proceeds, principalOut } = sellShares(sold)
 
+                // ③-2) 매도대금 중 꺼내 쓴 몫과 예수금으로 돌아간 몫에 원금도 같은 비율로 나눠 싣는다
                 const used = Math.min(proceeds, shortfall)
+                const usedPrincipal = proceeds > 0 ? (principalOut * used) / proceeds : 0
+                principalOutAcc += usedPrincipal
                 shortfall -= used
                 cash += proceeds - used
+                cashPrincipal += principalOut - usedPrincipal
             }
+
+            return shortfall
         }
 
+        const withdrawRequested = calcWithdrawAmount(events, ym)
+        const withdrawShortfall = drawFunds(withdrawRequested)
+
         // 5-2) 목표액을 다 못 채웠으면 이 달이 고갈 시점이다 (재원이 하나도 안 남았다는 뜻)
-        const withdrawPaid = withdrawRequested - shortfall
-        const depleted = shortfall > 0
+        const withdrawPaid = withdrawRequested - withdrawShortfall
+        const depleted = withdrawShortfall > 0
+
+        // 5-3) 일시 매도 — 월 정액 인출을 채우고 남은 계좌에서 꺼낸다.
+        //      전량 매도면 목표액을 "지금 계좌에 남은 전부(주식 평가 + 가용 현금 + 배당현금)"로 잡아 통째로 비운다.
+        const sellRequest = calcSellRequest(events, ym)
+        // 여기서부터 판 주식이 "매도 인출액" 몫이다 — 위 월 정액 인출로 판 몫은 빼고 센다
+        const dividendBeforeSell = soldDividendAcc
+        const reinvestedBeforeSell = soldReinvestedAcc
+        const insideBeforeSell = soldInsideAcc
+        const principalBeforeSell = principalOutAcc
+        //      (주가가 소수 원 단위라 원 단위로 내려 잡는다 — 1원 미만 자투리는 예수금으로 남는다)
+        const sellRequested = sellRequest.sellAll
+            ? Math.floor(shares * sharePriceKrw + cash + dividendCashBalance)
+            : sellRequest.amount
+        let sellPaid = sellRequested - drawFunds(sellRequested)
+        // 전량 매도는 계좌를 비우는 것이 목적이라, 원 단위로 내려 잡다 남은 1원 미만 자투리도 함께 털어 낸다
+        if (sellRequest.sellAll) {
+            principalOutAcc += cashPrincipal
+            cash = 0
+            cashPrincipal = 0
+        }
 
         // 6) 인출하고 남은 현금으로 주식 매수 (인출 구간에는 보통 투입금이 없어 자연히 0이 된다)
         const boughtShares = toBuyableShares(cash, sharePriceKrw)
         const purchaseAmount = boughtShares * sharePriceKrw
 
         // 7) 상태 갱신 — 남은 예수금은 다음 달로 이월
+        // 7-0) 매수액 중 원금 몫 — 가용 현금의 원금 비율 그대로 주식으로 옮기고, 나머지 원금은 예수금에 남긴다
+        const purchasePrincipal = cash > 0 ? (cashPrincipal * purchaseAmount) / cash : 0
+        balancePrincipal = Math.max(0, cashPrincipal - purchasePrincipal)
+
+        // 7-1) 이 달 산 주식을 새 묶음으로 쌓는다 — 매수 기간을 골라 회수할 때의 단위다
+        if (boughtShares > 0) {
+            lots.push({
+                ym,
+                shares: boughtShares,
+                cost: purchaseAmount,
+                principal: purchasePrincipal,
+                dividend: 0,
+                dividendReinvested: 0,
+            })
+        }
+
         shares += boughtShares
         balance = cash - purchaseAmount
         cumulativePurchase += purchaseAmount
         grossTotal += dividendGross
         taxTotal += dividendTax
+
+        // 8) 주식 회수 — 그 달 매수까지 끝난 뒤, 적은 금액(원)만큼 주식을 팔아 계좌 밖으로 뺀다.
+        //    매수 뒤에 두는 이유: 그 달 입금·배당으로 산 주식까지 포함해야 "마지막 달에 다 회수"가 성립한다.
+        //    주식은 1주 단위라 금액을 채우는 데 필요한 만큼 올림으로 팔고, 금액을 넘는 자투리는 예수금으로 되돌린다
+        //    → 330만원을 적으면 매도 인출액은 정확히 330만원이다.
+        //    '기간 전량'(sellAll)을 켜면 금액과 무관하게 그 매수 기간에 산 주식을 전부 판다.
+        //    매수 기간을 고른 회수는 그 기간에 산 묶음에서만 판다. 회수 이벤트마다 기간이 다를 수 있어 한 건씩 처리한다.
+        //    예수금·배당현금은 건드리지 않는다 — "이 주식들"을 회수하는 것이라.
+        let recoverSharesRequested = 0
+        let recoverSharesSold = 0
+        let recoverProceeds = 0
+        let recoverDividend = 0
+        let recoverPrincipal = 0
+        let recoverRequestedAmount = 0
+        const recoverEvents = events.filter((event) => event.type === EventType.RECOVER && event.startYm === ym)
+        for (const event of recoverEvents) {
+            const sellAllInRange = event.sellAll === true
+            const requestedAmount = Math.max(0, Math.floor(event.amount))
+            if (!sellAllInRange && requestedAmount <= 0) continue
+            const fromYm = event.lotStartYm ?? ''
+            const toYm = event.lotEndYm ?? ''
+            const eligibleShares = Math.round(
+                lots.filter((lot) => isLotInRange(lot, fromYm, toYm)).reduce((sum, lot) => sum + lot.shares, 0),
+            )
+
+            // 8-1) 팔 주 수 — 금액을 채우는 최소 주 수(올림). 기간 보유분을 넘지 못한다
+            const neededShares =
+                sellAllInRange || sharePriceKrw <= 0
+                    ? eligibleShares
+                    : Math.ceil(requestedAmount / sharePriceKrw - 1e-9)
+            const sold = Math.min(neededShares, eligibleShares)
+            const sale = sellShares(sold, fromYm, toYm)
+
+            // 8-2) 실제로 꺼내는 금액 — 금액 지정이면 그 금액까지만, 전량이면 매도대금 전부(원 단위 절사)
+            const proceeds = sellAllInRange
+                ? Math.floor(sale.proceeds)
+                : Math.min(requestedAmount, Math.floor(sale.proceeds))
+            // 8-3) 꺼낸 비율 — 1주 단위 올림으로 더 판 자투리는 예수금으로 돌아가므로 원금·배당도 그 비율만큼만 회수 몫으로 센다
+            const share = sale.proceeds > 0 ? proceeds / sale.proceeds : 0
+            const principalOut = sale.principalOut * share
+            const dividendOut = Math.floor(sale.dividendOut * share)
+            const reinvestedOut = Math.floor(sale.reinvestedOut * share)
+            const insideOut = Math.floor(sale.insideOut * share)
+            const principal = Math.round(principalOut)
+            // 회수 주식이 받은 배당 중 재투자 안 하고 꺼내 둔 몫 — 매도대금 밖에서 따로 받은 돈이다
+            const dividendTaken = dividendOut - reinvestedOut
+
+            // 8-4) 매도 인출액 누계는 sellShares 가 전액으로 쌓았으므로, 예수금으로 돌아간 몫만큼 되돌린다
+            soldDividendAcc -= sale.dividendOut - dividendOut
+            soldReinvestedAcc -= sale.reinvestedOut - reinvestedOut
+            soldInsideAcc -= sale.insideOut - insideOut
+
+            sellPaid += proceeds
+            principalOutAcc += principalOut
+            // 자투리(금액을 넘겨 판 몫 + 1원 미만)는 예수금으로 — 그 안의 원금 몫도 함께 돌려놓는다
+            balance += sale.proceeds - proceeds
+            balancePrincipal += sale.principalOut - principalOut
+
+            recoverSharesRequested += neededShares
+            recoverSharesSold += sold
+            recoverProceeds += proceeds
+            recoverDividend += dividendOut
+            recoverPrincipal += principal
+            // 경고색 판정용 목표액 — 금액 지정인데 기간 보유분이 모자라 다 못 꺼낸 경우만 목표보다 작게 남는다
+            recoverRequestedAmount += sellAllInRange ? proceeds : requestedAmount
+
+            recoveries.push({
+                eventId: event.id,
+                ym,
+                lotStartYm: fromYm,
+                lotEndYm: toYm,
+                eligibleShares,
+                requestedAmount: sellAllInRange ? proceeds : requestedAmount,
+                sellAll: sellAllInRange,
+                sharesRequested: neededShares,
+                sharesSold: sold,
+                sharePriceKrw,
+                proceeds,
+                dividendEarned: dividendOut,
+                dividendReinvested: reinvestedOut,
+                dividendInside: Math.min(insideOut, reinvestedOut),
+                dividendKept: Math.max(0, reinvestedOut - insideOut),
+                principal,
+                totalReturned: proceeds + dividendTaken,
+                totalGain: proceeds + dividendTaken - principal,
+            })
+        }
+        const sellRequestedTotal = sellRequested + recoverRequestedAmount
+
+        // 5-5) 매도 인출액 중 납입 원금 몫 · 판 주식이 그동안 받은 배당(그중 재투자분)
+        const sellDividend = soldDividendAcc - dividendBeforeSell
+        const sellDividendReinvested = soldReinvestedAcc - reinvestedBeforeSell
+        // 재투자 배당 중 다른 주식(계좌에 남은 것)으로 간 몫 — 매도대금에 들어 있지 않다
+        const sellDividendKept = Math.max(0, sellDividendReinvested - (soldInsideAcc - insideBeforeSell))
+        const sellPrincipal = Math.round(principalOutAcc - principalBeforeSell)
+        sellDividendTotal += sellDividend
+        sellDividendReinvestedTotal += sellDividendReinvested
+        sellPrincipalTotal += sellPrincipal
+
+        sellPaidTotal += sellPaid
+        realizedGainTotal += realizedGain
 
         months.push({
             ym,
@@ -612,6 +974,19 @@ function simulateYear(
             withdrawPaid,
             sharesSold,
             depleted,
+            // 주식 회수분까지 합친 목표액 — 보유주가 모자라 다 못 판 달은 sellPaid 가 이보다 작아 경고색이 붙는다
+            sellRequested: sellRequestedTotal,
+            sellPaid,
+            realizedGain,
+            sellDividend,
+            sellDividendReinvested,
+            sellDividendKept,
+            sellPrincipal,
+            recoverSharesRequested,
+            recoverSharesSold,
+            recoverProceeds,
+            recoverDividend,
+            recoverPrincipal,
             purchaseAmount,
             cumulativePurchase,
             shares,
@@ -642,6 +1017,12 @@ function simulateYear(
         growthGrossTotal,
         growthTaxTotal,
         contributionTotal,
+        sellPaidTotal,
+        realizedGainTotal,
+        sellDividendTotal,
+        sellDividendReinvestedTotal,
+        sellPrincipalTotal,
+        recoveries,
 
         // 확정수익 자산은 평가액·원금과 함께 "적립 경과 개월 수"까지 넘겨야 연말에 연차 계산이 끊기지 않는다.
         // 쌓인 배당현금도 해를 넘겨 계속 불어나므로 함께 이월한다.
@@ -655,6 +1036,8 @@ function simulateYear(
             dividendCashBalance,
             cumulativeContribution,
             cumulativeDividendTaken,
+            lots,
+            balancePrincipal,
         },
     }
 }
@@ -690,12 +1073,19 @@ interface IsaAccumulator {
  *
  * [ISA 계좌] 위 두 층이 모두 없다. 배당은 세금 없이 그대로 받는 현금이고, 종합과세 합산에도
  *   건보료 부과 소득에도 잡히지 않는다. 시트(=계좌)마다 납입한도 초과 여부만 따로 점검한다.
+ *
+ * [세금 연동] 일반 계좌 종목이 여럿(JEPQ · QQQ)이면 2,000만원 문턱은 그 배당을 모두 합친 금액으로 판정한다.
+ *   상대 파일의 연 세전 금융소득을 linkedIncomes 로 받아 이 파일 소득에 더하고, 종소세·건보료도 그 합계로 추정한다.
+ *   예) JEPQ 1,200만원 + QQQ 1,200만원 → 각각은 문턱 아래지만 합계 2,400만원이라 두 탭 모두 종합과세·건보료가 붙는다.
+ *   ISA 는 합산 대상이 아니므로 호출측이 빈 배열을 넘기고, 넘어와도 아래에서 무시된다.
+ * @param linkedIncomes 세금 연동 상대 파일들의 연간 세전 금융소득 (없으면 이 파일 단독 판정)
  */
 export function runWorkbookSimulation(
     tabs: WorkbookTabInput[],
     constants: SimulationConstants,
     startYear: number,
     endYear: number,
+    linkedIncomes: LinkedIncome[] = [],
 ): WorkbookSimulationResult {
     // 0) 계좌 유형 — 아래 과세 판정 전체가 이 한 줄로 갈린다
     const isIsa = constants.accountType === AccountType.ISA
@@ -712,6 +1102,8 @@ export function runWorkbookSimulation(
         dividendCashBalance: 0,
         cumulativeContribution: 0,
         cumulativeDividendTaken: 0,
+        lots: [],
+        balancePrincipal: 0,
     }))
 
     // 1-1) ISA 납입 누계 — 계좌는 사람(시트)마다 하나이므로 시트별로 따로 쌓는다
@@ -729,6 +1121,12 @@ export function runWorkbookSimulation(
             isaLimits: NO_ISA_LIMIT_STATUS,
             depletedYm: null,
             firstSellYm: null,
+            sellPaidTotal: 0,
+            capitalGainsTaxTotal: 0,
+            sellDividendTotal: 0,
+            sellDividendReinvestedTotal: 0,
+            sellPrincipalTotal: 0,
+            recoveries: [],
         }
     })
 
@@ -751,10 +1149,21 @@ export function runWorkbookSimulation(
 
         const financialIncome = yearGross + yearGrowthGross
 
+        // 3-0) 세금 연동 상대 파일 몫 — 같은 사람의 다른 일반 계좌 종목 배당이라 문턱 판정에 함께 들어간다
+        const linkedYear = isIsa
+            ? []
+            : linkedIncomes.map((linked) => ({
+                  assetLabel: linked.assetLabel,
+                  workbookName: linked.workbookName,
+                  financialIncome: linked.byYear[year] ?? 0,
+              }))
+        const combinedFinancialIncome =
+            financialIncome + linkedYear.reduce((sum, linked) => sum + linked.financialIncome, 0)
+
         // 3-1) ISA 계좌의 소득은 종합과세·건보료 어느 쪽에도 잡히지 않는다.
         //      판정에 넣는 금융소득을 0 으로 두면 두 추정이 모두 "해당 없음"으로 떨어져 연도 배지가 사라진다.
         //      종소세와 건보료는 같은 기준금액을 쓰므로 한쪽만 걸리는 해는 나오지 않는다.
-        const chargeableIncome = isIsa ? 0 : financialIncome
+        const chargeableIncome = isIsa ? 0 : combinedFinancialIncome
         const comprehensiveTax = estimateComprehensiveTax(chargeableIncome, constants)
         const healthInsurance = estimateHealthInsurance(chargeableIncome, constants)
         const taxed = comprehensiveTax.applies
@@ -787,6 +1196,15 @@ export function runWorkbookSimulation(
 
             // 4-3) 시트별 요약의 종합과세 여부는 워크북 판정을 그대로 따른다
             //      (보유 주식이 없어 그 시트 배당이 0이어도 "종합과세 연도"라는 사실은 동일)
+            //      양도세는 반대로 사람마다 공제를 따로 받으므로 워크북 합산이 아니라 이 시트 차익만으로 판정한다
+            const capitalGainsTax = estimateCapitalGainsTax(pass.realizedGainTotal, constants)
+            tabResult.sellPaidTotal += pass.sellPaidTotal
+            tabResult.capitalGainsTaxTotal += capitalGainsTax.totalDue
+            tabResult.recoveries.push(...pass.recoveries)
+            tabResult.sellDividendTotal += pass.sellDividendTotal
+            tabResult.sellDividendReinvestedTotal += pass.sellDividendReinvestedTotal
+            tabResult.sellPrincipalTotal += pass.sellPrincipalTotal
+
             tabResult.byYear[year] = {
                 year,
                 dividendGross: pass.grossTotal,
@@ -797,6 +1215,8 @@ export function runWorkbookSimulation(
                 taxed,
                 contribution: pass.contributionTotal,
                 contributionCumulative: accumulator.contributionTotal,
+                sellPaid: pass.sellPaidTotal,
+                capitalGainsTax,
             }
             if (taxed && tabResult.firstTaxedYear === null) tabResult.firstTaxedYear = year
 
@@ -811,6 +1231,8 @@ export function runWorkbookSimulation(
             growthDividendGross: yearGrowthGross,
             growthDividendTax: yearGrowthTax,
             financialIncome,
+            linkedIncomes: linkedYear,
+            combinedFinancialIncome,
             taxed,
             comprehensiveTax,
             healthInsurance,

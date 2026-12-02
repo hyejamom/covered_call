@@ -8,6 +8,7 @@ import {
     nextEventId,
 } from '../constants/simulationDefaults'
 import { runWorkbookSimulation } from '../services/simulationEngine'
+import { buildLinkedIncomes } from '../services/taxLinkService'
 import { fetchRemoteState } from '../services/stateApiService'
 import {
     createEmptyAssetState,
@@ -17,7 +18,13 @@ import {
     toStateSignature,
 } from '../services/storageService'
 import type { AssetStateMap, PersistedMark } from '../services/storageService'
-import type { InvestEvent, SimulationConstants, SimulationResult, WorkbookSimulationResult } from '../types/simulation'
+import type {
+    InvestEvent,
+    LinkedIncome,
+    SimulationConstants,
+    SimulationResult,
+    WorkbookSimulationResult,
+} from '../types/simulation'
 import type { SheetTab, SheetTabDragPayload, Workbook } from '../types/workbook'
 
 // ┣━━━━━━━━━━━━━━━━ Constants ━━━━━━━━━━━━━━━━━━┫
@@ -176,10 +183,13 @@ const INITIAL_STATE = createInitialState()
  * — 선택된 탭 1개의 이벤트로 화면 그리드용 시뮬레이션 결과를 파생시킨다.
  * — 계산기가 종목 탭 2개를 오가므로 상태는 종목별 칸으로 나눠 들고, 아래 로직은 "지금 보는 종목 칸"만 만진다.
  *   그래서 TIGER 에서 만든 파일과 JEPQ 에서 만든 파일이 서로 섞이지 않고, 저장은 두 칸을 한 벌로 올린다.
- * @param constants 전 탭 공통 고정 상수 (상단 실시간 시세 + 고정 세금 정책)
+ * — 일반 계좌 종목(JEPQ · QQQ)은 종합과세·건보료 문턱을 합산하므로, 짝이 되는 상대 탭 파일의 소득을 함께 넘겨 계산한다.
+ * @param constantsByAsset 종목별 고정 상수 (상단 실시간 시세 + 고정 세금 정책) — 상대 탭 파일도 계산해야 해서 전 종목분을 받는다
  * @param asset 지금 보고 있는 종목 탭
  */
-export function useWorkbooks(constants: SimulationConstants, asset: CalcAsset) {
+export function useWorkbooks(constantsByAsset: Record<CalcAsset, SimulationConstants>, asset: CalcAsset) {
+    const constants = constantsByAsset[asset]
+
     // ┣━━━━━━━━━━━━━━━━ States ━━━━━━━━━━━━━━━━━━━━━┫
     const [assets, setAssets] = useState<AssetStateMap>(INITIAL_STATE.assets) // 종목별 워크북 상태 한 벌
     const [editingTabId, setEditingTabId] = useState<string | null>(null) // 이름 편집 중인 탭
@@ -279,6 +289,9 @@ export function useWorkbooks(constants: SimulationConstants, asset: CalcAsset) {
     const activeWorkbook: Workbook =
         workbooks.find((workbook) => workbook.tabs.some((tab) => tab.id === activeTab.id)) ?? workbooks[0]
 
+    // 2-1) 세금 연동 상대 파일의 연간 소득 — 일반 계좌 종목끼리만 묶이고, ISA 탭에서는 빈 배열이다
+    const linkedIncomes: LinkedIncome[] = buildLinkedIncomes(activeWorkbook, asset, assets, constantsByAsset)
+
     // 3) 워크북 전체(모든 시트) × 대상 기간 전체 재계산
     //    기간이 늘어도 개월수 × 시트수 규모라 연산 비용이 낮고, React Compiler가 자동 메모이제이션하므로 useMemo를 쓰지 않는다.
     //    주가 변동률·물가상승률은 파일마다 다른 가정이라 공통 시세 상수 위에 덮어써서 넘긴다
@@ -291,6 +304,7 @@ export function useWorkbooks(constants: SimulationConstants, asset: CalcAsset) {
         },
         activeWorkbook.startYear,
         activeWorkbook.endYear,
+        linkedIncomes,
     )
 
     // 4) 화면 그리드는 선택된 시트 1장만 그린다 (과세 여부는 워크북 판정을 그대로 물려받음)
@@ -300,6 +314,13 @@ export function useWorkbooks(constants: SimulationConstants, asset: CalcAsset) {
     const years: number[] = buildYears(activeWorkbook.startYear, activeWorkbook.endYear)
 
     // ┣━━━━━━━━━━━━━━━━ Handlers ━━━━━━━━━━━━━━━━━━━┫
+
+    /**
+     * 지금 탭의 임의 파일에 대한 세금 연동 상대 소득 — 엑셀 내보내기가 파일마다 화면과 같은 합산을 쓰도록 넘겨준다
+     * @param target 지금 탭의 파일
+     */
+    const resolveLinkedIncomes = (target: Workbook): LinkedIncome[] =>
+        buildLinkedIncomes(target, asset, assets, constantsByAsset)
 
     /** 편집 발생 표시 — 서버 스냅샷이 늦게 도착해도 사용자의 작업 내용을 덮지 않도록 잠근다 */
     const markEdited = () => {
@@ -651,6 +672,8 @@ export function useWorkbooks(constants: SimulationConstants, asset: CalcAsset) {
         result,
         activeWorkbook,
         workbookResult,
+        linkedIncomes,
+        resolveLinkedIncomes,
         years,
         startYear: activeWorkbook.startYear,
         endYear: activeWorkbook.endYear,

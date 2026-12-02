@@ -35,6 +35,21 @@ export const EventType = {
      * 재원을 다 털어도 목표액을 못 채우는 첫 달이 곧 계좌 고갈 시점이다.
      */
     WITHDRAW: 'WITHDRAW',
+    /**
+     * ⑨ 일시 매도(인출) — 특정 달에 한 번, 지정 금액만큼(또는 전량) 팔아서 계좌 밖으로 뺀다.
+     *
+     * 월 정액 인출이 "매달 조금씩 헐어 쓰는" 시나리오라면, 이쪽은 집·차·목돈처럼 "한 번에 크게 빼는" 시나리오다.
+     * 재원은 월 정액 인출과 같은 순서(예수금 → 배당현금 → 주식 매도)로 턴다.
+     * 일반 계좌에서는 판 주식의 매매차익에 해외주식 양도소득세가 붙어 이듬해 5월에 낸다 (추정만, 현금흐름 미반영).
+     */
+    SELL: 'SELL',
+    /**
+     * ⑩ 주식 회수 — 특정 달에 적은 금액(원)만큼 주식을 팔아 계좌 밖으로 뺀다. sellAll 이면 그 매수 기간 전량.
+     *
+     * 천천히 적립하다 중간(또는 마지막)에 일부를 털어 내는 시나리오다. 매수 기간(lotStartYm~lotEndYm)을 고르면
+     * 그 기간에 산 주식에서만 팔고, "그 주식에 넣은 원금과 그동안 받은 배당"을 함께 계산해 보여준다.
+     */
+    RECOVER: 'RECOVER',
 } as const
 
 export type EventType = (typeof EventType)[keyof typeof EventType]
@@ -74,6 +89,8 @@ export const EVENT_TYPE_LABEL: Record<EventType, string> = {
     [EventType.REINVEST]: '재투자 구간',
     [EventType.RECURRING_GROWTH]: '월 정기매수(확정수익)',
     [EventType.WITHDRAW]: '월 정액 인출(생활비)',
+    [EventType.SELL]: '일시 매도(인출)',
+    [EventType.RECOVER]: '주식 회수',
 }
 
 /** 투입 이벤트 1건 */
@@ -110,6 +127,18 @@ export interface InvestEvent {
      * 받은 배당은 미국 원천징수 15% 를 떼고 남은 금액으로 같은 자산을 다시 사들인다(배당 재투자).
      */
     dividendYieldPercent: number
+    /**
+     * SELL 전용 — true 면 금액과 무관하게 그 달 주력 종목 전량 + 예수금 + 배당현금을 모두 꺼낸다(계좌 정리).
+     * 확정수익 통은 건드리지 않는다 — 그 돈은 이관 시점에 주력 종목으로 넘어온 뒤에야 팔 수 있다.
+     */
+    sellAll: boolean
+    /**
+     * RECOVER 전용 — 회수할 주식의 매수 기간 시작 'YYYY-MM'. 이 기간에 산 주식만 판다.
+     * 시작·끝 모두 비어 있으면 보유주 전체에서 평균으로 판다.
+     */
+    lotStartYm: string
+    /** RECOVER 전용 — 회수할 주식의 매수 기간 끝 'YYYY-MM' (비면 "회수 시점까지") */
+    lotEndYm: string
 }
 
 /** 시뮬레이션 고정 상수 — 전 기간 동안 변동 없이 사용 */
@@ -149,6 +178,10 @@ export interface SimulationConstants {
     inflationRatePercent: number
     /** 실질가치 환산 기준연도 — 이 해 1월의 화폐가치를 1로 본다 */
     inflationBaseYear: number
+    /** 해외주식 양도소득세율 (%) — 일반 계좌 전용 (지방소득세 포함) */
+    capitalGainsRatePercent: number
+    /** 해외주식 양도소득 기본공제 (원/년) — 사람(시트)마다 연 1회 */
+    capitalGainsDeductionKrw: number
     /** ISA 연간 납입한도 (원) */
     isaAnnualLimitKrw: number
     /** ISA 총 납입한도 (원) */
@@ -212,6 +245,42 @@ export interface MonthlyResult {
      * 처음 true 가 되는 달이 곧 '더 이상 뽑을 수 없는' 시점이다.
      */
     depleted: boolean
+    /** 이번 달 일시 매도로 꺼내려고 한 금액 (원) — 전량 매도면 그 달 계좌 총액 */
+    sellRequested: number
+    /** 이번 달 일시 매도로 실제 꺼낸 금액 (원) — 계좌에 그만큼 없으면 목표액보다 적다 */
+    sellPaid: number
+    /**
+     * 이번 달 매도(월 정액 인출 + 일시 매도)로 실현한 매매차익 (원) — 매도대금 − 평균단가 기준 취득가.
+     * 주가가 떨어진 뒤 팔면 음수(손실)가 되고, 같은 해 다른 차익과 상계된다.
+     */
+    realizedGain: number
+    /** 이번 달 주식 회수 이벤트로 팔려고 한 주 수 */
+    recoverSharesRequested: number
+    /**
+     * 이번 달 매도 인출액(일시 매도 + 주식 회수)으로 판 주식이 보유 기간 동안 받은 배당 (원, 세후).
+     * 매도 인출액을 "그동안 넣어 둔 원금"으로 보고, 그 원금이 그동안 벌어 준 배당이 얼마인지 답한다.
+     */
+    sellDividend: number
+    /**
+     * sellDividend 중 재투자해 주식이 된 몫 (원) — 이 배당은 이미 매도대금 안에 들어 있다.
+     * 나머지(sellDividend − 이 값)만 매도대금 밖에서 따로 받은 돈이다.
+     */
+    sellDividendReinvested: number
+    /** sellDividendReinvested 중 판 주식이 아니라 다른 주식(아직 계좌에 남은 것)을 사는 데 들어간 몫 (원) */
+    sellDividendKept: number
+    /**
+     * 이번 달 매도 인출액 중 "내 주머니에서 넣은 원금" 몫 (원).
+     * 취득원가와 달리 재투자한 배당으로 산 몫은 빠져 있다.
+     */
+    sellPrincipal: number
+    /** 이번 달 주식 회수로 실제 판 주 수 — 보유주가 모자라면 요청보다 적다 */
+    recoverSharesSold: number
+    /** 이번 달 주식 회수 매도대금 (원) — sellPaid 에도 합산되어 있다 */
+    recoverProceeds: number
+    /** 회수한 주식이 보유 기간 동안 받은 배당 (원, 세후) — 평균 귀속 기준 */
+    recoverDividend: number
+    /** 회수한 주식에 들어간 납입 원금 (원) — 재투자 배당으로 산 몫은 빠진다 */
+    recoverPrincipal: number
     /** 이번 달 주식 매수에 사용한 금액 (원) */
     purchaseAmount: number
     /** 누적 매수금액 (원) */
@@ -330,6 +399,29 @@ export interface YearlySummary {
     contribution: number
     /** 그 해 말까지의 누적 납입액 (원) — ISA 총 납입한도 판정에 쓴다 */
     contributionCumulative: number
+    /** 그 해 일시 매도로 꺼낸 금액 합계 (원) */
+    sellPaid: number
+    /** 그 해 이듬해 5월 양도소득세 추정 — 매매차익은 사람(시트)마다 따로 공제받으므로 시트 단위로 판정한다 */
+    capitalGainsTax: CapitalGainsTaxEstimate
+}
+
+/**
+ * 해외주식 양도소득세 추정 결과 — 한 사람(시트)의 한 해분
+ * 배당과 달리 금융소득종합과세·건보료에 합산되지 않는 분리과세이고, 이듬해 5월에 한 번 신고·납부한다.
+ */
+export interface CapitalGainsTaxEstimate {
+    /** 낼 세금이 있는지 — 연 차익이 기본공제를 넘었는지 */
+    applies: boolean
+    /** 그 해 실현 매매차익 합계 (원) — 같은 해 손실과 상계한 값이라 음수일 수 있다 */
+    realizedGain: number
+    /** 기본공제 (원) */
+    deduction: number
+    /** 과세표준 (원) = max(0, 차익 − 공제) */
+    taxableGain: number
+    /** 세율 (%) */
+    ratePercent: number
+    /** 이듬해 5월 납부 추정액 (원) = 과세표준 × 세율 */
+    totalDue: number
 }
 
 /** 시뮬레이션 전체 결과 — 시트(탭) 1장 분 */
@@ -355,12 +447,79 @@ export interface SimulationResult {
      * 배당만으로 생활비가 감당되지 않기 시작한 시점이라 고갈보다 먼저 온다.
      */
     firstSellYm: string | null
+    /** 대상 기간 동안 일시 매도로 꺼낸 금액 합계 (원) */
+    sellPaidTotal: number
+    /** 대상 기간 동안의 양도소득세 추정 합계 (원) — 일반 계좌 전용, ISA 는 0 */
+    capitalGainsTaxTotal: number
+    /** 대상 기간 동안 매도 인출액으로 판 주식이 그동안 받은 배당 합계 (원, 세후) */
+    sellDividendTotal: number
+    /** 그중 재투자해 주식이 된 배당 합계 (원) — 매도 인출액 안에 이미 들어 있다 */
+    sellDividendReinvestedTotal: number
+    /** 대상 기간 동안 매도 인출액 중 납입 원금 몫 합계 (원) */
+    sellPrincipalTotal: number
+    /** 주식 회수 이벤트가 걸린 달별 결과 — 시점 순 */
+    recoveries: RecoveryResult[]
+}
+
+/**
+ * 주식 회수(주 단위) 1건의 결과 — "N주를 팔면 그동안 번 배당까지 합쳐 얼마를 돌려받았나"
+ */
+export interface RecoveryResult {
+    /** 이 결과를 만든 회수 이벤트 id */
+    eventId: string
+    /** 회수 연월 'YYYY-MM' */
+    ym: string
+    /** 매수 기간 시작 — 비면 처음부터 */
+    lotStartYm: string
+    /** 매수 기간 끝 — 비면 회수 시점까지 */
+    lotEndYm: string
+    /** 회수 시점에 그 매수 기간에 산 주식이 남아 있던 수 — 팔 수 있는 최대치 */
+    eligibleShares: number
+    /** 꺼내려고 한 금액 (원) — 기간 전량이면 실제 매도대금 */
+    requestedAmount: number
+    /** 기간 전량 회수인지 */
+    sellAll: boolean
+    /** 팔려고 한 주 수 */
+    sharesRequested: number
+    /** 실제 판 주 수 */
+    sharesSold: number
+    /** 그 달 1주 가격 (원) */
+    sharePriceKrw: number
+    /** 매도대금 (원) = 판 주 수 × 그 달 주가 */
+    proceeds: number
+    /** 그 주식들이 보유 기간 동안 받은 배당 (원, 세후) */
+    dividendEarned: number
+    /** 그중 재투자해 주식이 된 배당 (원) */
+    dividendReinvested: number
+    /** 재투자 배당 중 이번에 판 주식을 산 몫 (원) — 매도대금 안에 들어 있다 */
+    dividendInside: number
+    /** 재투자 배당 중 다른 주식을 산 몫 (원) — 그 주식은 아직 계좌에 남아 있다 */
+    dividendKept: number
+    /** 그 주식들에 들어간 납입 원금 (원) — 재투자 배당으로 산 몫은 빠진다 */
+    principal: number
+    /** 회수 총액 (원) = 매도대금 + 재투자 안 하고 따로 받은 배당 (재투자분은 매도대금에 이미 들어 있어 다시 더하지 않는다) */
+    totalReturned: number
+    /** 순수익 (원) = 회수 총액 − 납입 원금 */
+    totalGain: number
 }
 
 /** 워크북(엑셀 파일 1개) 시뮬레이션 입력 — 시트 1장 분 */
 export interface WorkbookTabInput {
     id: string
     events: InvestEvent[]
+}
+
+/**
+ * 세금 연동 상대 파일의 연간 세전 금융소득 — 일반 계좌 종목끼리(JEPQ · QQQ) 종합과세·건보료 문턱을 합산하는 데 쓴다.
+ * 상대 파일의 현금흐름은 이쪽 세금 판정과 무관하므로(종소세·건보료는 계좌 밖에서 낸다) 소득만 넘겨받으면 된다.
+ */
+export interface LinkedIncome {
+    /** 상대 종목 표기명 — 배지 툴팁의 합산 내역에 들어간다 */
+    assetLabel: string
+    /** 상대 파일 이름 */
+    workbookName: string
+    /** 연도 → 그 해 상대 파일 전체(모든 시트)의 세전 금융소득 (원). 대상 기간 밖의 해는 키가 없다 */
+    byYear: Record<number, number>
 }
 
 /** 워크북 연간 요약 — 종합과세 판정 단위는 시트가 아니라 워크북 전체 합산이다 */
@@ -374,8 +533,12 @@ export interface WorkbookYearSummary {
     growthDividendGross: number
     /** 모든 시트의 그 해 성장자산 배당 원천징수 세액 합계 (원) */
     growthDividendTax: number
-    /** 그 해 세전 금융소득 합계 (원) — 종합과세·건보료 판정의 기준값 */
+    /** 그 해 이 파일의 세전 금융소득 합계 (원) — 세금 연동 상대 파일 몫은 빠진 값 */
     financialIncome: number
+    /** 그 해 세금 연동 상대 파일들의 세전 금융소득 (원) — 상대 종목별 내역 */
+    linkedIncomes: { assetLabel: string; workbookName: string; financialIncome: number }[]
+    /** 종합과세·건보료 판정의 기준값 (원) = 이 파일 금융소득 + 연동 상대 파일 금융소득 */
+    combinedFinancialIncome: number
     /** 그 해가 금융소득종합과세 대상인지 — 합산액이 기준을 초과하면 모든 시트에 동일 적용 */
     taxed: boolean
     /** 이듬해 5월 종소세 신고 추정 — 워크북 합산 기준으로 한 번만 계산한다 */

@@ -34,6 +34,20 @@ export const TAX_POLICY = {
 } as const
 
 /**
+ * 해외주식 양도소득세 정책 — 고정 상수 (일반 계좌 · 미국 상장 종목 전용)
+ *
+ * 주식을 팔아 생긴 매매차익은 배당과 달리 분리과세다 — 금융소득종합과세에도, 건보료 부과 소득에도 잡히지 않는다.
+ * 사람마다 연 250만원을 공제하고 남은 차익에 22%(양도세 20% + 지방소득세 2%)를 곱해 이듬해 5월에 낸다.
+ * ISA 계좌는 계좌 안에서 사고팔아 따로 낼 양도세가 없으므로 적용하지 않는다.
+ */
+export const CAPITAL_GAINS_POLICY = {
+    /** 세율 (%) — 양도소득세 20% + 지방소득세 2% */
+    RATE_PERCENT: 22,
+    /** 기본공제 (원/년) — 사람마다 연 1회 */
+    DEDUCTION_KRW: 2_500_000,
+} as const
+
+/**
  * 건강보험료 정책 — 고정 상수
  *
  * 종합과세와 같은 문턱을 쓴다 — 연 세전 배당이 2,000만원 이상인 해에만 부과되므로
@@ -152,6 +166,9 @@ export function resolveConstants(
         // 물가상승률도 주가 변동률처럼 파일마다 잡는 값이라 기본값만 두고 호출측에서 덮어쓴다
         inflationRatePercent: INFLATION_POLICY.RATE_PERCENT,
         inflationBaseYear: INFLATION_POLICY.BASE_YEAR,
+        // ISA 계좌는 계좌 안 매매라 양도세가 없다 — 세율 0 으로 두면 아래 추정이 자연히 0 원이 된다
+        capitalGainsRatePercent: isIsa ? 0 : CAPITAL_GAINS_POLICY.RATE_PERCENT,
+        capitalGainsDeductionKrw: CAPITAL_GAINS_POLICY.DEDUCTION_KRW,
         isaAnnualLimitKrw: ISA_POLICY.ANNUAL_LIMIT_KRW,
         isaTotalLimitKrw: ISA_POLICY.TOTAL_LIMIT_KRW,
     }
@@ -186,6 +203,11 @@ export function createNewEventDefault(startYear: number, endYear: number): Omit<
         // 성장자산으로 바꿨을 때의 기본 연 주가상승률 / 배당수익률
         priceGrowthPercent: GROWTH_POLICY.DEFAULT_PRICE_GROWTH_PERCENT,
         dividendYieldPercent: GROWTH_POLICY.DEFAULT_DIVIDEND_YIELD_PERCENT,
+        // 일시 매도로 바꿨을 때의 기본값 — 지정 금액만 판다 (전량 매도는 직접 체크)
+        sellAll: false,
+        // 주식 회수로 바꿨을 때의 기본값 — 매수 기간 미지정(보유주 전체 평균)
+        lotStartYm: '',
+        lotEndYm: '',
     }
 }
 

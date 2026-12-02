@@ -13,11 +13,13 @@ import {
     AccountType,
     AssetCurrency,
     CALC_ASSET_META,
+    CALC_ASSET_ORDER,
     CURRENCY_UNIT_LABEL,
     type CalcAsset,
     DEFAULT_CALC_ASSET,
     DividendBasis,
     DividendSource,
+    findTaxLinkedAssets,
 } from './constants/assetConstants'
 import {
     MONTH_LABELS,
@@ -32,9 +34,8 @@ import { INFLATION_POLICY, resolveConstants } from './constants/simulationDefaul
 import { useLedger } from './hooks/useLedger'
 import { useMarketInfo } from './hooks/useMarketInfo'
 import { useWorkbooks } from './hooks/useWorkbooks'
-import { hasGrowthPlan, hasWithdrawSchedule, toYm } from './services/simulationEngine'
+import { hasGrowthPlan, hasSellSchedule, hasWithdrawSchedule, toYm } from './services/simulationEngine'
 import type {
-    HealthInsuranceEstimate,
     MonthlyResult,
     SimulationConstants,
     SimulationResult,
@@ -93,6 +94,7 @@ function toCellText(rowLabel: RowLabel, monthly: MonthlyResult): string {
     if (rowLabel === RowLabel.BALANCE) return formatKrw(monthly.balance)
     if (rowLabel === RowLabel.NET_CONTRIBUTION) return formatKrw(monthly.netContribution)
     if (rowLabel === RowLabel.WITHDRAW_PAID) return formatKrw(monthly.withdrawPaid)
+    if (rowLabel === RowLabel.SELL_PAID) return formatKrw(monthly.sellPaid)
     if (rowLabel === RowLabel.REMAINING) return formatKrw(monthly.accountRemaining)
     if (rowLabel === RowLabel.DIVIDEND_REAL) return formatKrw(monthly.dividendReal)
     return formatKrw(monthly.dividendNet)
@@ -111,6 +113,11 @@ function toValueClassName(rowLabel: RowLabel, monthly: MonthlyResult): string {
     // 인출 행 — 목표액을 못 채운 달은 계좌가 바닥났다는 뜻이라 경고색으로 뒤집는다
     if (rowLabel === RowLabel.WITHDRAW_PAID) {
         return monthly.depleted ? 'grid_cell_value grid_cell_value_depleted' : 'grid_cell_value'
+    }
+    // 일시 매도 행 — 판 달만 강조하고, 계좌에 모자라 목표액을 다 못 꺼낸 달은 경고색으로 뒤집는다
+    if (rowLabel === RowLabel.SELL_PAID) {
+        if (monthly.sellPaid < monthly.sellRequested) return 'grid_cell_value grid_cell_value_depleted'
+        return monthly.sellPaid > 0 ? 'grid_cell_value grid_cell_value_sold' : 'grid_cell_value grid_cell_value_real'
     }
     // 계좌 잔액 — 0 이 된 시점이 고갈이므로 남은 돈이 없으면 경고색으로 세운다
     if (rowLabel === RowLabel.REMAINING) {
@@ -182,7 +189,10 @@ function toCellTitle(
     if (rowLabel === RowLabel.CUMULATIVE) {
         return (
             `${head} 누적 매수금액 ${formatKrw(monthly.cumulativePurchase)}원 · 보유 ${formatShareCount(monthly.shares)}` +
-            ` (이번 달 매수 ${formatKrw(monthly.purchaseAmount)}원 · 투입 ${formatKrw(monthly.contribution)}원)` +
+            ` (이번 달 매수 ${formatKrw(monthly.purchaseAmount)}원 · 투입 ${formatKrw(monthly.contribution)}원` +
+            // 판 달은 판 주식을 샀던 금액만큼 누적 매수금액에서 빠진다
+            (monthly.sharesSold > 0 ? ` · ${formatShareCount(monthly.sharesSold)} 매도로 그 매수금액만큼 차감` : '') +
+            ')' +
             // 주가 변동률을 넣으면 단가가 달마다 달라지므로 그 시점 단가와 평가액을 함께 보여준다
             ` · 1주 ${formatKrw(monthly.sharePriceKrw)}원 → 평가액 ${formatKrw(monthly.valuation)}원`
         )
@@ -209,6 +219,35 @@ function toCellTitle(
                 ? ` · 배당·예수금으로 모자라 ${formatShareCount(monthly.sharesSold)}를 팔아 채웠습니다 (원금을 허무는 중)`
                 : ' · 배당·예수금으로 충당 (원금은 그대로)') +
             ` · 인출 후 계좌 잔액 ${formatKrw(monthly.accountRemaining)}원`
+        )
+    }
+    if (rowLabel === RowLabel.SELL_PAID) {
+        if (monthly.sellRequested <= 0) return `${head} 일시 매도 없음`
+        // 매매차익은 이 달 모든 매도(월 정액 인출 매도 포함)를 합친 값이다 — 양도세 판정의 재료라 함께 보여준다
+        const gainText =
+            monthly.realizedGain !== 0
+                ? ` · 매매차익 ${monthly.realizedGain > 0 ? '+' : ''}${formatKrw(monthly.realizedGain)}원(평균단가 기준)`
+                : ''
+        // 주식 회수가 걸린 달 — 판 주식이 그동안 번 배당까지 합쳐 "결국 얼마가 돌아왔나"를 붙인다
+        const recoverText =
+            monthly.recoverSharesSold > 0
+                ? ` · [주식 회수] ${formatShareCount(monthly.recoverSharesSold)} 매도 ${formatKrw(monthly.recoverProceeds)}원` +
+                  ` (넣은 원금 ${formatKrw(monthly.recoverPrincipal)}원 · 그동안 받은 배당 ${formatKrw(monthly.recoverDividend)}원)`
+                : ''
+        if (monthly.sellPaid < monthly.sellRequested) {
+            return (
+                `${head} 꺼내려던 ${formatKrw(monthly.sellRequested)}원 중 ${formatKrw(monthly.sellPaid)}원만 꺼냈습니다` +
+                ` — 계좌에 남은 돈이 그것뿐입니다${gainText}${recoverText}`
+            )
+        }
+        return (
+            `${head} 일시 매도로 ${formatKrw(monthly.sellPaid)}원 인출` +
+            (monthly.sharesSold > 0
+                ? ` · ${formatShareCount(monthly.sharesSold)} 매도`
+                : ' · 예수금·배당현금으로 충당') +
+            gainText +
+            recoverText +
+            ` · 남은 계좌 ${formatKrw(monthly.accountRemaining)}원 (보유 ${formatShareCount(monthly.shares)})`
         )
     }
     if (rowLabel === RowLabel.REMAINING) {
@@ -249,6 +288,31 @@ function toCellTitle(
         ` · 세후 ${formatKrw(monthly.dividendNet)}원 · ${flow}` +
         (monthly.taxed ? ' (이 해는 금융소득종합과세 대상 — 연도 칸의 5월 종소세 추정액 참고)' : '')
     )
+}
+
+/**
+ * 종합과세·건보료 판정 근거 줄 — 이 파일 소득과, 세금 연동 상대 파일(JEPQ · QQQ) 소득을 나눠 적는다
+ * @param summary 판정한 해의 워크북 합산 요약 @param assetLabel 이 탭의 종목 표기명
+ */
+function toIncomeBreakdownLines(summary: WorkbookYearSummary, assetLabel: string): string[] {
+    const ownLine =
+        `${assetLabel} 배당 ${formatKrw(summary.dividendGross)}원` +
+        ` + 성장자산 배당 ${formatKrw(summary.growthDividendGross)}원(재투자분)`
+
+    // 1) 연동 상대가 없으면 예전처럼 이 파일 합계 한 줄로 끝낸다
+    if (summary.linkedIncomes.length === 0) {
+        return [`[판정] 파일 합산 연 세전 금융소득 ${formatKrw(summary.financialIncome)}원 = ${ownLine}`]
+    }
+
+    // 2) 연동 상대가 있으면 일반 계좌 합계를 먼저 세우고 종목별 몫을 아래에 나열한다
+    return [
+        `[판정] 일반 계좌 합산 연 세전 금융소득 ${formatKrw(summary.combinedFinancialIncome)}원 (2,000만원 문턱은 사람 기준이라 합산)`,
+        `· 이 파일 ${formatKrw(summary.financialIncome)}원 = ${ownLine}`,
+        ...summary.linkedIncomes.map(
+            (linked) =>
+                `· ${linked.assetLabel} 탭 '${linked.workbookName}' ${formatKrw(linked.financialIncome)}원 (세전 배당)`,
+        ),
+    ]
 }
 
 // ┣━━━━━━━━━━━━━━━━ Components ━━━━━━━━━━━━━━━━━┫
@@ -304,10 +368,10 @@ interface YearBlockProps {
     /** 워크북(엑셀 파일) 합산 연간 요약 — 과세 판정 근거 표기용 */
     workbookSummary: WorkbookYearSummary | undefined
     /**
-     * 이 해에 "실제로 내는" 건강보험료 — 전년도 소득으로 정해진 추정치다.
+     * 한 해 전 워크북 합산 요약 — 이 해에 "실제로 내는" 건강보험료가 여기 들어 있다.
      * 건보료는 소득이 생긴 해가 아니라 이듬해 1~12월에 매달 나가므로, 그 해 요약이 아니라 전년도 요약에서 가져온다.
      */
-    healthDue: HealthInsuranceEstimate | undefined
+    prevWorkbookSummary: WorkbookYearSummary | undefined
     /** 건강보험료율 (%) — 건보료 배지 툴팁의 산출 근거 문구에 들어간다 */
     healthRatePercent: number
     /** 주력 종목 표기명 — 셀 툴팁의 이관 안내 문구에 들어간다 */
@@ -334,14 +398,19 @@ function YearBlock(props: YearBlockProps) {
     const estimate = props.workbookSummary?.comprehensiveTax
     const taxDue = estimate?.totalDue ?? 0
 
+    // 3-1) 연동 상대 파일 소득이 실제로 섞인 해인지 — 배지에 "어디와 합산했는지"를 짧게 붙인다 (예: 'JEPQ·QQQ')
+    const linkedWithIncome = (props.workbookSummary?.linkedIncomes ?? []).filter((linked) => linked.financialIncome > 0)
+    const linkedShare =
+        linkedWithIncome.length > 0
+            ? [props.assetLabel, ...linkedWithIncome.map((linked) => linked.assetLabel)].join('·')
+            : ''
+
     // 4) 배지 툴팁 — 판정 근거(합산 배당)와 종소세 산출 내역을 한 번에 읽히게 쌓는다
     const badgeTitle =
         props.workbookSummary && estimate
             ? [
-                  `[판정] 파일 합산 연 세전 금융소득 ${formatKrw(props.workbookSummary.financialIncome)}원` +
-                      ` = ${props.assetLabel} 배당 ${formatKrw(props.workbookSummary.dividendGross)}원` +
-                      ` + 성장자산 배당 ${formatKrw(props.workbookSummary.growthDividendGross)}원(재투자분)` +
-                      ` · 미국 원천징수 합계 ${formatKrw(props.workbookSummary.dividendTax + props.workbookSummary.growthDividendTax)}원`,
+                  ...toIncomeBreakdownLines(props.workbookSummary, props.assetLabel),
+                  `· 미국 원천징수 합계(이 파일) ${formatKrw(props.workbookSummary.dividendTax + props.workbookSummary.growthDividendTax)}원`,
                   `[5월 납부 추정] ${formatKrw(estimate.totalDue)}원` +
                       ` = 연 세전 배당 ${formatKrw(estimate.financialIncome)}원 × ${estimate.ratePercent}%`,
                   '※ 종합소득세는 1년에 한 번, 이듬해 5월에 몰아서 냅니다 (매달 나가는 건보료와 다릅니다).',
@@ -351,13 +420,14 @@ function YearBlock(props: YearBlockProps) {
             : ''
 
     // 5) 이 해에 매달 빠지는 건강보험료 — 전년도 소득으로 정해진 값이라 판정 근거도 전년도 기준으로 적는다
-    const health = props.healthDue
+    const health = props.prevWorkbookSummary?.healthInsurance
     const healthTitle =
-        health && health.applies
+        props.prevWorkbookSummary && health && health.applies
             ? [
                   `[납부] ${props.year}년 1~12월에 매달 빠지는 건강보험료 — ${props.year - 1}년 배당 소득으로 정해집니다`,
-                  `[판정] ${props.year - 1}년 세전 배당 ${formatKrw(health.financialIncome)}원` +
-                      ` (${props.assetLabel} 배당 + 재투자된 성장자산 배당)`,
+                  ...toIncomeBreakdownLines(props.prevWorkbookSummary, props.assetLabel).map((line) =>
+                      line.replace('[판정] ', `[판정] ${props.year - 1}년 `),
+                  ),
                   `[부과 소득] ${formatKrw(health.financialIncome)}원 − 기준 ${formatKrw(health.financialIncome - health.chargeableIncome)}원` +
                       ` = ${formatKrw(health.chargeableIncome)}원 → ÷ 12개월 = ${formatKrw(health.monthlyChargeableIncome)}원`,
                   `[월 보험료] ${formatKrw(health.monthlyChargeableIncome)}원 × ${props.healthRatePercent}%` +
@@ -410,6 +480,25 @@ function YearBlock(props: YearBlockProps) {
                   .join('\n')
             : ''
 
+    // 8) 일시 매도 · 양도세 — 매매차익은 사람마다 공제를 따로 받으므로 워크북 합산이 아니라 이 시트 값을 본다
+    const sellPaid = yearlySummary?.sellPaid ?? 0
+    const gains = yearlySummary?.capitalGainsTax
+    const sellTitleLines = [
+        `[${props.year}년 일시 매도] ${formatKrw(sellPaid)}원을 계좌 밖으로 꺼냈습니다.`,
+        gains !== undefined && gains.realizedGain !== 0
+            ? `[매매차익] ${formatKrw(gains.realizedGain)}원 (평균단가 기준 · 월 정액 인출로 판 주식 포함 · 같은 해 손익 상계)`
+            : '',
+    ]
+    const gainsTitle =
+        gains !== undefined && gains.applies
+            ? [
+                  `[양도세 추정] (${formatKrw(gains.realizedGain)}원 − 기본공제 ${formatKrw(gains.deduction)}원)` +
+                      ` × ${gains.ratePercent}% = ${formatKrw(gains.totalDue)}원`,
+                  `※ ${props.year + 1}년 5월에 한 번 신고·납부합니다. 배당과 달리 분리과세라 종합과세·건보료에는 합산되지 않습니다.`,
+                  '※ 계좌 밖에서 내는 돈이라 매수·인출 계산에는 반영하지 않습니다. 환차익·수수료는 따로 계산하지 않았습니다.',
+              ].join('\n')
+            : ''
+
     return (
         <section className={taxed ? 'year_block year_block_taxed' : 'year_block'}>
             {/* 1) 0행 — 0.0 연도 + 0.1~0.12 월 헤더 */}
@@ -426,7 +515,8 @@ function YearBlock(props: YearBlockProps) {
                         매달 나가는 건보료는 성격이 달라 배당금 행의 월별 칸에 따로 붙는다 */}
                     {taxed && (
                         <span className={'year_tax_badge'} title={badgeTitle}>
-                            {`종합과세 대상 · 5월 종소세 ${formatKrw(taxDue)}원`}
+                            {`종합과세 대상 · 5월 종소세 ${formatKrw(taxDue)}원` +
+                                (linkedShare ? ` (${linkedShare} 합산)` : '')}
                         </span>
                     )}
                     {/* ISA 연 납입한도 초과 — 세금이 아니라 "이 계획을 실행할 수 없다"는 경고다 */}
@@ -445,6 +535,21 @@ function YearBlock(props: YearBlockProps) {
                     {depletesThisYear && (
                         <span className={'year_depleted_badge'} title={depletedTitle}>
                             {`${formatYmLabel(depletedYm)} 계좌 고갈`}
+                        </span>
+                    )}
+                    {/* 일시 매도한 해 — 한 번에 크게 꺼낸 금액 */}
+                    {sellPaid > 0 && (
+                        <span
+                            className={'year_sold_badge'}
+                            title={sellTitleLines.filter((line) => line !== '').join('\n')}
+                        >
+                            {`일시 매도 ${formatKrw(sellPaid)}원`}
+                        </span>
+                    )}
+                    {/* 양도세 — 종소세처럼 이듬해 5월에 한 번 내는 돈이라 차익이 난 해에 배지로 붙인다 */}
+                    {gains?.applies === true && (
+                        <span className={'year_tax_badge'} title={gainsTitle}>
+                            {`5월 양도세 ${formatKrw(gains.totalDue)}원`}
                         </span>
                     )}
                 </div>
@@ -541,6 +646,9 @@ function App() {
     const isIsa = assetMeta.accountType === AccountType.ISA
     const priceUnit = CURRENCY_UNIT_LABEL[assetMeta.currency]
 
+    // 0-0) 종합과세·건보료를 함께 판정하는 상대 종목 — 일반 계좌 탭끼리만 묶이고, ISA 탭은 빈 목록이다
+    const linkedAssetLabels = findTaxLinkedAssets(asset).map((item) => CALC_ASSET_META[item].label)
+
     // 0-1) 배당 표기 방식 — 조회처마다 배당락일 형식이 다르고, 산출 방식마다 월 배당금의 근거 문구가 다르다
     const usesNasdaqDividend = assetMeta.dividendSource === DividendSource.NASDAQ
     const usesTtmAverage = assetMeta.dividendBasis === DividendBasis.TTM_AVERAGE
@@ -558,19 +666,25 @@ function App() {
     const usingFallback = quote.data === null || dividend.data === null || (!isKrwAsset && rate.data === null)
 
     // 2-1) (아래 워크북 훅 이후 파생값은 CustomHooks(2) 뒤에 이어진다)
-    // 3) 시뮬레이션 상수 — 시세는 상단 카드 값을 그대로 쓰고, 계좌 세제는 종목 메타에서 조립
-    const constants: SimulationConstants = resolveConstants(
-        asset,
-        quote.data?.price ?? null,
-        dividend.data?.monthlyDividend ?? null,
-        rate.data?.krwPerUsd ?? null,
-    )
+    // 3) 시뮬레이션 상수 — 시세는 상단 카드 값을 그대로 쓰고, 계좌 세제는 종목 메타에서 조립.
+    //    일반 계좌 종목끼리(JEPQ · QQQ)는 종합과세·건보료를 합산하므로 상대 탭 파일도 계산할 수 있게 전 종목분을 만든다
+    const constantsByAsset = {} as Record<CalcAsset, SimulationConstants>
+    CALC_ASSET_ORDER.forEach((item) => {
+        const info = market.byAsset[item]
+        constantsByAsset[item] = resolveConstants(
+            item,
+            info.quote.data?.price ?? null,
+            info.dividend.data?.monthlyDividend ?? null,
+            rate.data?.krwPerUsd ?? null,
+        )
+    })
+    const constants: SimulationConstants = constantsByAsset[asset]
 
     // ┣━━━━━━━━━━━━━━━━ CustomHooks(2) ━━━━━━━━━━━━━━┫
     // 상수가 확정된 뒤에 워크북을 계산해야 하므로 파생값 아래에서 호출한다.
     // 그리드에 그릴 연도 목록(workbook.years)도 훅이 선택된 파일의 대상 기간에서 파생시켜 함께 돌려준다.
     // 종목 탭마다 파일·시트가 따로 보관되므로 지금 보고 있는 종목을 함께 넘긴다.
-    const workbook = useWorkbooks(constants, asset)
+    const workbook = useWorkbooks(constantsByAsset, asset)
 
     // ┣━━━━━━━━━━━━━━━━ Derived(2) ━━━━━━━━━━━━━━━━━┫
     // 4) 그리드 행 목록 — 확정수익 구간을 쓰는 시트에만 '확정수익 적립금' 행을 얹는다
@@ -578,6 +692,7 @@ function App() {
         hasGrowth: hasGrowthPlan(workbook.events),
         isIsa,
         hasWithdrawSchedule: hasWithdrawSchedule(workbook.events),
+        hasSellSchedule: hasSellSchedule(workbook.events),
     }).map((row) => row.label)
 
     // 5) 확정수익 통에만 돈이 쌓이고 주력 종목은 한 주도 못 산 시트인지 판정.
@@ -593,7 +708,7 @@ function App() {
         setView(next)
     }
 
-    /** 계산기 종목 탭 이동 — @param next 이동할 종목 (1 TIGER 커버드콜·ISA · 2 JEPQ·일반) */
+    /** 계산기 종목 탭 이동 — @param next 이동할 종목 (1 TIGER 커버드콜·ISA · 2 JEPQ·일반 · 3 QQQ·일반) */
     const handleSelectAsset = (next: CalcAsset) => {
         setAsset(next)
     }
@@ -621,7 +736,7 @@ function App() {
             {/* 0-5) 1페이지 적립 계산기 — 아래 1)~4) 블록이 한 덩어리다 */}
             {view === AppView.COVERED_CALL && (
                 <>
-                    {/* 0-6) 계산기 종목 탭 — 1번 TIGER 나스닥100커버드콜(ISA) / 2번 JEPQ(일반 계좌) */}
+                    {/* 0-6) 계산기 종목 탭 — 1번 TIGER 나스닥100커버드콜(ISA) / 2번 JEPQ · 3번 QQQ(일반 계좌) */}
                     <CalcAssetTabBar asset={asset} onSelect={handleSelectAsset} />
 
                     {/* 1) 상단 요약 정보 — 오늘 금액 / 배당률 / 주당 월배당 / (미국 종목만) 환율
@@ -695,6 +810,13 @@ function App() {
                         depletedYm={workbook.result.depletedYm}
                         firstSellYm={workbook.result.firstSellYm}
                         hasWithdrawSchedule={hasWithdrawSchedule(workbook.events)}
+                        hasSellSchedule={hasSellSchedule(workbook.events)}
+                        sellPaidTotal={workbook.result.sellPaidTotal}
+                        capitalGainsTaxTotal={workbook.result.capitalGainsTaxTotal}
+                        recoveries={workbook.result.recoveries}
+                        sellDividendTotal={workbook.result.sellDividendTotal}
+                        sellDividendReinvestedTotal={workbook.result.sellDividendReinvestedTotal}
+                        sellPrincipalTotal={workbook.result.sellPrincipalTotal}
                         growthNeverTransferred={growthNeverTransferred}
                         usingFallback={usingFallback}
                         workbookName={workbook.activeWorkbook.name}
@@ -723,6 +845,7 @@ function App() {
                                     workbook={item}
                                     constants={constants}
                                     asset={asset}
+                                    resolveLinkedIncomes={workbook.resolveLinkedIncomes}
                                     activeTabId={workbook.activeTabId}
                                     editingTabId={workbook.editingTabId}
                                     editingWorkbookId={workbook.editingWorkbookId}
@@ -753,8 +876,31 @@ function App() {
                             </button>
                         </div>
 
-                        <ExcelDownloadButton workbooks={workbook.workbooks} constants={constants} asset={asset} />
+                        <ExcelDownloadButton
+                            workbooks={workbook.workbooks}
+                            constants={constants}
+                            asset={asset}
+                            resolveLinkedIncomes={workbook.resolveLinkedIncomes}
+                        />
                     </div>
+
+                    {/* 3-2) 세금 연동 안내 — 일반 계좌 탭(JEPQ · QQQ)에서만. 지금 파일이 상대 탭의 어느 파일과 합산되는지 보여준다 */}
+                    {linkedAssetLabels.length > 0 && (
+                        <div
+                            className={'tax_link_note'}
+                            title={
+                                '종합과세·건보료의 2,000만원 문턱은 사람 기준이라 일반 계좌 종목의 배당을 합산해 판정합니다.\n' +
+                                '상대 탭에서 같은 이름의 파일과 짝을 짓고, 없으면 같은 순번의 파일과 짝을 짓습니다.\n' +
+                                'ISA 계좌(TIGER 탭)의 소득은 합산하지 않습니다.'
+                            }
+                        >
+                            {workbook.linkedIncomes.length > 0
+                                ? `🔗 종합과세·건보료 합산: ${workbook.linkedIncomes
+                                      .map((linked) => `${linked.assetLabel} '${linked.workbookName}'`)
+                                      .join(', ')}`
+                                : `🔗 ${linkedAssetLabels.join(', ')} 탭에 짝이 되는 파일이 없어 이 파일 단독으로 판정합니다`}
+                        </div>
+                    )}
 
                     {/* 4) 연도별 적립 그리드 — 선택된 파일의 대상 기간 (선택된 탭 기준) */}
                     <div className={'bt_grid'}>
@@ -767,7 +913,7 @@ function App() {
                                 result={workbook.result}
                                 workbookSummary={workbook.workbookResult.byYear[year]}
                                 // 건보료는 전년도 소득으로 정해져 이 해에 매달 나간다 — 그래서 한 해 전 요약에서 가져온다
-                                healthDue={workbook.workbookResult.byYear[year - 1]?.healthInsurance}
+                                prevWorkbookSummary={workbook.workbookResult.byYear[year - 1]}
                                 healthRatePercent={constants.healthRatePercent}
                                 assetLabel={assetMeta.label}
                                 isIsa={isIsa}

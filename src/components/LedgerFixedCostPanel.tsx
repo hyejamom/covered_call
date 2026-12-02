@@ -443,7 +443,22 @@ function LedgerFixedCostPanel(props: LedgerFixedCostPanelProps) {
                                             : '매월'}
                                 </span>
 
-                                <span className={'ledger_fixed_amount'}>{formatKrw(displayAmount)}원</span>
+                                <span
+                                    className={'ledger_fixed_amount'}
+                                    title={
+                                        charge !== undefined && charge.deducted > 0
+                                            ? `${formatKrw(charge.amount + charge.deducted)}원 − 엄마 심부름 ${formatKrw(charge.deducted)}원`
+                                            : undefined
+                                    }
+                                >
+                                    {/* 엄마생활비가 그 달 대납만큼 깎였으면 원래 금액을 지운 선으로 함께 보여 준다 */}
+                                    {charge !== undefined && charge.deducted > 0 && (
+                                        <s style={{ opacity: 0.5, marginRight: '4px', fontWeight: 400 }}>
+                                            {formatKrw(charge.amount + charge.deducted)}
+                                        </s>
+                                    )}
+                                    {formatKrw(displayAmount)}원
+                                </span>
 
                                 {/* 3-6) 행 동작 — 수정(소급) / 이 달부터 변경 / 해지 / 삭제 */}
                                 <span className={'ledger_fixed_actions'}>

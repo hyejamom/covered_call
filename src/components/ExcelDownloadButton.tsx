@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CalcAsset } from '../constants/assetConstants'
 import { downloadAllWorkbooks } from '../services/excelService'
-import type { SimulationConstants } from '../types/simulation'
+import type { LinkedIncome, SimulationConstants } from '../types/simulation'
 import type { Workbook } from '../types/workbook'
 
 interface ExcelDownloadButtonProps {
@@ -11,6 +11,8 @@ interface ExcelDownloadButtonProps {
     constants: SimulationConstants
     /** 지금 보고 있는 종목 탭 — 파일명과 시트 안 표기가 종목별로 갈린다 */
     asset: CalcAsset
+    /** 파일별 세금 연동 상대 소득 — 일반 계좌 종목끼리(JEPQ · QQQ) 종소세·건보료 문턱을 합산한다 */
+    resolveLinkedIncomes: (workbook: Workbook) => LinkedIncome[]
     /** 그룹 내부에 놓이는 작은 아이콘 버튼 여부 */
     compact?: boolean
 }
@@ -28,7 +30,7 @@ function ExcelDownloadButton(props: ExcelDownloadButtonProps) {
         setDownloading(true)
         setError(null)
         try {
-            await downloadAllWorkbooks(props.workbooks, props.constants, props.asset)
+            await downloadAllWorkbooks(props.workbooks, props.constants, props.asset, props.resolveLinkedIncomes)
         } catch (caught) {
             setError(caught instanceof Error ? caught.message : '엑셀 생성에 실패했습니다')
         } finally {

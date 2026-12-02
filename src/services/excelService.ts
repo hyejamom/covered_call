@@ -1,7 +1,7 @@
 import writeXlsxFile from 'write-excel-file/browser'
 import { CALC_ASSET_META, type CalcAsset } from '../constants/assetConstants'
 import type { LedgerData } from '../types/ledger'
-import type { SimulationConstants } from '../types/simulation'
+import type { LinkedIncome, SimulationConstants } from '../types/simulation'
 import type { Workbook } from '../types/workbook'
 import { buildWorkbookSheets } from './excelSheetBuilder'
 import { buildLedgerSheets, toYmRange } from './ledgerExcelBuilder'
@@ -33,16 +33,18 @@ function toFileName(workbookName: string, asset: CalcAsset): string {
  * @param workbook 내보낼 워크북
  * @param constants 전 탭 공통 고정 상수
  * @param asset 내보내는 종목 탭 — 파일명과 시트 안 표기(이관 문구·연도 배지)가 여기서 갈린다
+ * @param linkedIncomes 세금 연동 상대 파일 소득 — 종소세·건보료를 화면과 같은 합산 기준으로 적는다
  */
 export async function downloadWorkbook(
     workbook: Workbook,
     constants: SimulationConstants,
     asset: CalcAsset,
+    linkedIncomes: LinkedIncome[],
 ): Promise<void> {
     if (workbook.tabs.length === 0) throw new Error('내보낼 탭이 없습니다')
 
     // 1) 탭별 시뮬레이션 결과로 워크시트 배열 구성
-    const sheets = buildWorkbookSheets(workbook, constants, asset)
+    const sheets = buildWorkbookSheets(workbook, constants, asset, linkedIncomes)
 
     // 2) 브라우저 다운로드 트리거
     await writeXlsxFile(sheets).toFile(toFileName(workbook.name, asset))
@@ -54,17 +56,19 @@ export async function downloadWorkbook(
  * @param workbooks 내보낼 워크북 목록
  * @param constants 전 탭 공통 고정 상수
  * @param asset 내보내는 종목 탭
+ * @param resolveLinkedIncomes 파일별 세금 연동 상대 소득 조회
  */
 export async function downloadAllWorkbooks(
     workbooks: Workbook[],
     constants: SimulationConstants,
     asset: CalcAsset,
+    resolveLinkedIncomes: (workbook: Workbook) => LinkedIncome[],
 ): Promise<void> {
     if (workbooks.length === 0) throw new Error('내보낼 파일이 없습니다')
 
     // 1) 파일 저장 대화상자가 겹치지 않도록 순차 실행
     for (const workbook of workbooks) {
-        await downloadWorkbook(workbook, constants, asset)
+        await downloadWorkbook(workbook, constants, asset, resolveLinkedIncomes(workbook))
     }
 }
 

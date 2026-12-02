@@ -36,6 +36,12 @@ export const LIVING_CATEGORY = '생활비'
  */
 export const ERRAND_LABEL = '엄마'
 
+/**
+ * 엄마 용돈 고정비의 항목명 — 대납이 있는 달은 이 고정비에서 그 달 대납 합계만큼 깎아 청구한다.
+ * (용돈 40만원 중 16만원어치를 카드로 사 드렸으면 그 달 용돈은 24만원)
+ */
+export const ALLOWANCE_COST_NAME = '엄마생활비'
+
 /** 구분 변경 시 기본으로 잡히는 분류 — 목록 첫 항목 */
 export function toDefaultCategory(kind: LedgerKind): string {
     return LEDGER_CATEGORIES[kind][0]
