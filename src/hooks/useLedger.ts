@@ -277,7 +277,7 @@ export function useLedger() {
     )
     summary.living = toLivingCost(summary.cardUsed, summary.expense)
     summary.total = summary.fixed + summary.expense + summary.living
-    summary.net = summary.income + summary.fixedIncome - summary.total
+    summary.net = summary.fixedIncome - summary.total
 
     // 7) 분류별 지출 집계 — 고정비 · 직접 입력한 큰 지출 · 나머지를 뭉친 생활비를 한 통에 담는다
     const expenseByCategory: LedgerCategorySummary[] = Object.entries(

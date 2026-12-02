@@ -260,7 +260,7 @@ function LedgerView(props: LedgerViewProps) {
                         {formatKrw(ledger.summary.total)}원
                     </strong>
                 </div>
-                <div className={'ledger_summary_card'} title={'(수입 + 고정 수입) - 총지출'}>
+                <div className={'ledger_summary_card'} title={'고정 수입 - 총지출'}>
                     <span className={'ledger_summary_label'}>저축 가능액</span>
                     <strong className={`ledger_summary_value ${netTone}`}>{formatKrw(ledger.summary.net)}원</strong>
                 </div>
